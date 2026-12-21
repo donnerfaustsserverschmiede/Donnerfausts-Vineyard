@@ -412,7 +412,7 @@ async function commissions(){
 async function family(){
  const {data,error}=await barrelworksClient.rpc("vineyard_family_overview");
  if(error)return errorBox(error.message);
- const state=data||{},settings=asArray(state.settings),entries=asArray(state.entries);
+ const state=data||{},entries=asArray(state.entries);
  const familyInventoryResult=await barrelworksClient.rpc("vineyard_family_inventory_list");
  const familyInventoryRows=asArray(familyInventoryResult.data).map(x=>'<tr><td>'+esc(x.item_name||"")+'</td><td>'+esc(x.unit||"")+'</td><td>'+esc(String(x.quantity??0))+'</td></tr>').join("");
  const familyInventoryPanel='<div class="panel"><div class="panelhead"><b>Virtuelles Familienlager</b></div>'+(familyInventoryResult.error?errorBox(familyInventoryResult.error.message):'<div class="tablewrap"><table><thead><tr><th>ARTIKEL</th><th>EINHEIT</th><th>BESTAND</th></tr></thead><tbody>'+(familyInventoryRows||'<tr><td colspan="3">Keine Spielgegenstände vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
@@ -420,24 +420,13 @@ async function family(){
  const gameRouteRows=asArray(gameRoutes.data).map(x=>'<tr><td>'+esc(x.title||"")+'</td><td>'+esc(x.route_type||"—")+'</td></tr>').join("");
  const gameRoutePanel='<div class="panel"><div class="panelhead"><b>RP-Spielrouten</b></div>'+(gameRoutes.error?errorBox(gameRoutes.error.message):'<div class="tablewrap"><table><thead><tr><th>ROUTENNAME</th><th>ROUTENTYP</th></tr></thead><tbody>'+(gameRouteRows||'<tr><td colspan="2">Keine Spielrouten vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
 
- const saloon=settings.find(x=>x.company_key==="saloon")||{},kebab=settings.find(x=>x.company_key==="kebab")||{};
- const canManage=!!state.can_manage,canWithdraw=!!state.can_withdraw;
+ const canWithdraw=!!state.can_withdraw;
  const accountBalance=name=>Number(state.balances?.[name]||0);
- const companyCard=(item,key,title,manual)=>{
-  const pct=Number(item.contribution_percent||0),balance=Number(item.current_balance||0),due=Number(item.due_amount||0),paid=!!item.paid_this_week;
-  return '<div class="panel family-company"><div class="family-company-head"><div><div class="eyebrow">FAMILIENBEITRAG</div><h2>'+title+'</h2></div>'+(paid?'<span class="badge good">Diese Woche eingezahlt</span>':'<span class="badge warn">Noch offen</span>')+'</div>'+
-   (canManage?'<label>Beitragssatz (%)<div class="family-inline"><input type="number" min="0" max="100" step="0.001" value="'+pct+'" data-family-percent="'+key+'"><button type="button" class="btn outline" data-family-percent-save="'+key+'">Satz speichern</button></div></label>':'<div class="family-line"><span>Festgelegter Beitragssatz</span><b>'+pct.toLocaleString("de-DE")+' %</b></div>')+
-   (manual?'<label>Aktueller Kontostand Donnerfaust Kebab ($)<div class="family-inline"><input type="number" min="0" step="0.01" value="'+Number(item.reported_balance||0)+'" id="familyKebabBalance" placeholder="Kontostand eintragen"><button type="button" class="btn outline" data-family-report>Kontostand speichern</button></div><small class="muted">Einmal pro Woche den aktuellen Stand des extern geführten Unternehmenskontos eintragen.</small></label>':'<div class="family-line"><span>Aktueller Kassenstand (automatisch)</span><b>'+money(balance)+'</b></div>')+
-   '<div class="family-due"><small>FÄLLIGER FAMILIENBEITRAG</small><strong>'+money(due)+'</strong><span>'+money(balance)+' × '+pct.toLocaleString("de-DE")+' %</span></div>'+
-   (!paid&&due>0?'<div class="family-payrow"><label>Zielkonto<select data-family-destination="'+key+'"><option value="Familienkonto">Familienkonto</option><option value="Unternehmenskonto">Unternehmenskonto</option></select></label><button type="button" class="btn gold" data-family-deposit="'+key+'">✓ Eingezahlt</button></div>':paid?'<p class="family-paid-note">Der Beitrag für diese Woche ist verbucht. Die nächste Abrechnung beginnt am kommenden Montag.</p>':'<p class="muted">Noch kein fälliger Beitrag. '+(manual?'Bitte aktuellen Kontostand eintragen und Beitragssatz prüfen.':'Beitragssatz oder Kassenbestand prüfen.')+'</p>')+
-  '</div>';
- };
  const balanceCards=["Familienkonto","Unternehmenskonto"].map(name=>'<div class="stat"><span class="icon">▣</span><div><small>'+name.toUpperCase()+'</small><b>'+money(accountBalance(name))+'</b></div></div>').join("");
  const history=entries.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString("de-DE"))+'</td><td>'+esc(x.company_key==="saloon"?"Donnerfaust Barrelworks":"Donnerfaust Kebab")+'</td><td>'+(x.entry_type==="deposit"?'<span class="badge good">Einzahlung</span>':'<span class="badge bad">Auszahlung</span>')+'</td><td><b>'+money(x.amount)+'</b></td><td>'+esc(x.destination_account)+'</td><td>'+esc(x.employee_name||"—")+'</td><td>'+esc(x.note||"")+'</td></tr>').join("")||'<tr><td colspan="7" class="muted">Noch keine Familienbuchungen vorhanden.</td></tr>';
  const weekLabel=state.week_start?new Date(String(state.week_start).slice(0,10)+"T12:00:00").toLocaleDateString("de-DE"):"—";
- return '<div class="intro"><div><div class="eyebrow">FAMILIENVERWALTUNG</div><h1>Familie</h1><p>Familienkasse, Unternehmensbeiträge und wöchentliche Abrechnungen an einem Ort.</p></div>'+(canWithdraw?'<button type="button" class="btn gold" data-family-withdraw>− Auszahlung</button>':'')+'</div>'+
+ return '<div class="intro"><div><div class="eyebrow">FAMILIENVERWALTUNG</div><h1>Familie</h1><p>Familienkasse und Buchungsübersicht an einem Ort.</p></div>'+(canWithdraw?'<button type="button" class="btn gold" data-family-withdraw>− Auszahlung</button>':'')+'</div>'+
  '<div class="stats">'+balanceCards+'</div>'+
- '<div class="family-grid">'+companyCard(saloon,"saloon","Donnerfaust Barrelworks · Destillerie",false)+companyCard(kebab,"kebab","Donnerfaust Kebab",true)+'</div>'+
  '<div class="panel"><div class="panelhead"><b>Familienkasse – Buchungshistorie</b><span class="badge good">'+entries.length+' Einträge</span></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>UNTERNEHMEN</th><th>BUCHUNG</th><th>BETRAG</th><th>KONTO</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+history+'</tbody></table></div></div>'+
  familyInventoryPanel+gameRoutePanel+
  '<div class="family-footnote">Abrechnungswoche ab Montag, '+esc(weekLabel)+'. Familienrat darf Einzahlungen erfassen, aber keine Beitragssätze ändern oder Auszahlungen vornehmen.</div>';
