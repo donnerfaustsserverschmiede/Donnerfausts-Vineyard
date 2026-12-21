@@ -81,6 +81,7 @@ export function createRpc(db){
    return [...new Map([...presence.values()].map(x=>[x.user_id,{user_id:x.user_id,display_name:x.display_name}])).values()];
   }
   if(!Object.hasOwn(privateHandlers,name))throw Error('Unbekannte Funktion.');
+  if(name.startsWith('vineyard_family_')&&!['master','council','leadership','covenant'].includes(a.role_key))throw Error('Keine Berechtigung.');
   return privateHandlers[name](a,p);
  }
  return Object.freeze({invoke,read});
