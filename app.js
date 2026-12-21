@@ -514,7 +514,13 @@ function cashStatistics(data){
 }
 async function loadCashReport(scope){
  const p=cashReportPages[scope];
- return barrelworksClient.rpc("barrelworks_cash_report",{p_scope:scope,p_offset:p.offset,p_history_offset:p.history});
+ const result=await barrelworksClient.rpc("barrelworks_cash_report",{p_scope:scope,p_offset:p.offset,p_history_offset:p.history});
+ if(!result.error&&result.data)return result;
+ if(scope!=="family")return result.error?result:{data:null,error:{message:"Kassenbericht nicht verfügbar."}};
+ // Read-only fallback for the separate virtual ledger; never invent totals or repeat writes.
+ const fallback=await barrelworksClient.rpc("vineyard_family_game_cash_overview");
+ if(fallback.error||!fallback.data)return result.error?result:{data:null,error:{message:"Kassenbericht nicht verfügbar."}};
+ return {data:{...fallback.data,report_unavailable:true,periods:[]},error:null};
 }
 function bindCashReport(){
  document.querySelectorAll("[data-cash-page]").forEach(b=>b.onclick=async()=>{
@@ -534,9 +540,9 @@ async function familyCash(){
  const amount=c=>(Number(c||0)/100).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+" $";
  const history=asArray(data?.entries).map(x=>'<tr><td>'+cashDate(x.created_at)+'</td><td>'+esc(x.direction)+'</td><td>'+amount(x.amount_cents)+'</td><td>'+esc(x.actor_name||"—")+'</td><td>'+esc(x.note||"")+'</td></tr>').join("");
  return intro("FAMILIE","Schwarzgeldkasse","Separate Kassenübersicht mit Buchungen und Auswertungen.",null,null)+
- '<div class="stats">'+stat("$","AKTUELLER BESTAND",amount(data?.balance_cents))+'</div>'+cashStatistics(data)+
+ '<div class="stats">'+stat("$","AKTUELLER BESTAND",amount(data?.balance_cents))+'</div>'+(data.report_unavailable?'<div class="panel" role="status"><b>Auswertungen vorübergehend nicht verfügbar</b><p class="muted">Der aktuelle Bestand und die letzten Buchungen werden angezeigt.</p><button class="btn outline" type="button" data-retry-page>Erneut versuchen</button></div>':cashStatistics(data))+
  '<div class="panel"><div class="panelhead"><b>Neue Kassenbuchung</b></div><form id="familyCashForm"><label>Vorgang<select name="direction"><option>Einzahlung</option>'+(data?.can_withdraw?'<option>Auszahlung</option>':'')+'</select></label><label>Betrag ($)<input name="amount" type="number" min="0.01" max="100000000" step="0.01" required></label><label>Notiz<input name="note" maxlength="300"></label><button class="btn gold" type="submit">Buchen</button><p role="status" id="familyCashMessage"></p></form></div>'+
- '<div class="panel"><div class="panelhead"><b>Buchungshistorie</b></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>VORGANG</th><th>BETRAG</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+(history||'<tr><td colspan="5">Noch keine Buchungen.</td></tr>')+'</tbody></table></div>'+reportPager("family",data)+'</div>';
+ '<div class="panel"><div class="panelhead"><b>Buchungshistorie</b></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>VORGANG</th><th>BETRAG</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+(history||'<tr><td colspan="5">Noch keine Buchungen.</td></tr>')+'</tbody></table></div>'+(data.report_unavailable?'<p class="muted">Letzte 200 Buchungen.</p>':reportPager("family",data))+'</div>';
 }
 function bindFamilyCash(){
  const form=$("#familyCashForm");if(!form)return;
@@ -818,14 +824,14 @@ function bind(){
    button?.setAttribute("aria-expanded","false");
    button?.setAttribute("aria-label","Menü öffnen");
    void auditLog("Seite geöffnet","navigation",page,{page_title:pageTitle()});
-   try{await render()}catch(err){console.error("Donnerfaust Navigation:",err);document.body.innerHTML=errorBox(err?.message||"Die Seite konnte nicht geladen werden.")}
+   try{await render()}catch(err){console.error("Donnerfaust Navigation:",err);shell(errorBox(err?.message||"Die Seite konnte nicht geladen werden."));bind()}
    return;
   }
   const pageButton=e.target.closest?.("[data-page-action]");
   if(pageButton){
    e.preventDefault();
    page=pageButton.dataset.pageAction;
-   await render();
+   try{await render()}catch(err){console.error("Donnerfaust Navigation:",err);shell(errorBox("Die Seite konnte nicht geladen werden."));bind();}
    return;
   }
   const actionButton=e.target.closest?.("[data-action]");
