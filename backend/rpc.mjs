@@ -1,3 +1,4 @@
+import {listGameRoutes} from './rp-routes.mjs';
 import {createFamilyInventory} from './family-inventory.mjs';
 import {createAuth,hasPermission} from './auth.mjs';
 import {createOrders} from './orders.mjs';
@@ -54,6 +55,7 @@ export function createRpc(db){
   vineyard_pay_commission:(a,p)=>finance.payCommission(a,p),
   vineyard_family_overview:a=>finance.overview(a),
   vineyard_family_inventory_list:a=>familyInventory.list(a),
+  vineyard_family_game_routes_list:a=>listGameRoutes(db,a),
   vineyard_family_set_percent:(a,p)=>finance.setPercent(a,p),
   vineyard_family_save_report:(a,p)=>finance.saveReport(a,p),
   vineyard_family_deposit:(a,p)=>finance.deposit(a,p),
