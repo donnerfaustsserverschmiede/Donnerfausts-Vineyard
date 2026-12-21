@@ -1,7 +1,7 @@
 const SUPABASE_URL="https://qsyijgvikxmwmhaiulne.supabase.co";
 const SUPABASE_KEY="sb_publishable_5qeUg0c0T0IyLh8g0cUj6Q_ZJYgZYJ_";
 if(!window.supabase||typeof window.supabase.createClient!=="function"){
- document.body.innerHTML='<div class="loading"><b>Donnerfaust Saloon konnte nicht geladen werden.</b><br><small>Die Supabase-Bibliothek ist nicht verfügbar. Bitte Seite neu laden.</small></div>';
+ document.body.innerHTML='<div class="loading"><b>Donnerfaust Barrelworks konnte nicht geladen werden.</b><br><small>Die Supabase-Bibliothek ist nicht verfügbar. Bitte Seite neu laden.</small></div>';
  throw new Error("Supabase-Bibliothek konnte nicht geladen werden.");
 }
 let currentEmployeeId=sessionStorage.getItem("vineyard_employee_id")||"";
@@ -161,14 +161,14 @@ async function selectEmployee(forcePicker=true){
   if(!verifyError&&verified===saved.user_id){setCurrentEmployee(saved);await render();startPresence();installAuditLifecycleListeners();return;}
   sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";
  }
- document.body.innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Saloon"></div><h1>Donnerfaust Saloon</h1><p>Mitarbeiter auswählen</p></div><p class="muted" style="margin:18px 0">Wähle deinen Namen aus. Anschließend wird das persönliche Passwort dieses Mitarbeiters abgefragt.</p><div class="employeegrid">${employees.map(x=>'<button type="button" class="employee" data-choose-employee="'+esc(x.user_id)+'" style="text-align:left;width:100%;cursor:pointer"><div class="avatar">'+esc(initials(x.display_name))+'</div><div style="flex:1"><b>'+esc(x.display_name)+'</b><small>'+esc(x.vineyard_roles?.label||x.role_key)+'</small></div><span>›</span></button>').join("")}</div></div></div>`;
+ document.body.innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>Mitarbeiter auswählen</p></div><p class="muted" style="margin:18px 0">Wähle deinen Namen aus. Anschließend wird das persönliche Passwort dieses Mitarbeiters abgefragt.</p><div class="employeegrid">${employees.map(x=>'<button type="button" class="employee" data-choose-employee="'+esc(x.user_id)+'" style="text-align:left;width:100%;cursor:pointer"><div class="avatar">'+esc(initials(x.display_name))+'</div><div style="flex:1"><b>'+esc(x.display_name)+'</b><small>'+esc(x.vineyard_roles?.label||x.role_key)+'</small></div><span>›</span></button>').join("")}</div></div></div>`;
  $$("[data-choose-employee]").forEach(button=>button.addEventListener("click",async()=>{
   const employee=employees.find(x=>x.user_id===button.dataset.chooseEmployee);if(!employee)return;
   button.disabled=true;
   try{
    const {data:hasPassword,error:pe}=await supabaseClient.rpc("vineyard_employee_has_password",{p_employee_id:employee.user_id});
    if(pe)throw pe;if(!hasPassword)throw Error("Für diesen Mitarbeiter wurde noch kein Passwort eingerichtet.");
-   document.body.innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Saloon"></div><h1>Donnerfaust Saloon</h1><p>${esc(employee.display_name)} · Passwort</p></div><p class="muted" style="margin:18px 0">Bitte gib das persönliche Passwort für diesen Mitarbeiter ein.</p><form id="employeePasswordForm"><label>Passwort<input id="employeePassword" type="password" autocomplete="current-password" minlength="8" required></label><div id="employeePasswordError" class="error" style="display:none"></div><div class="actions"><button type="button" class="btn outline" id="backToEmployees">Zurück</button><button type="submit" class="btn primary">Anmelden</button></div></form></div></div>`;
+   document.body.innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>${esc(employee.display_name)} · Passwort</p></div><p class="muted" style="margin:18px 0">Bitte gib das persönliche Passwort für diesen Mitarbeiter ein.</p><form id="employeePasswordForm"><label>Passwort<input id="employeePassword" type="password" autocomplete="current-password" minlength="8" required></label><div id="employeePasswordError" class="error" style="display:none"></div><div class="actions"><button type="button" class="btn outline" id="backToEmployees">Zurück</button><button type="submit" class="btn primary">Anmelden</button></div></form></div></div>`;
    const input=$("#employeePassword"),form=$("#employeePasswordForm"),back=$("#backToEmployees");
    back.onclick=()=>selectEmployee(true);input.focus();
    form.onsubmit=async ev=>{
@@ -202,7 +202,7 @@ function installAuditLifecycleListeners(){
 }
 function shell(content){
  const nav=NAV.filter(n=>can(n[3])||role?.key==="admin").map(n=>`<button type="button" class="nav ${page===n[0]?"active":""}" data-page="${n[0]}"><i>${n[1]}</i>${n[2]}</button>`).join("");
- document.body.innerHTML=`<div class="nav-overlay" id="navOverlay"></div><aside class="sidebar" id="sidebar"><div class="brand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Saloon"></div><div><b>Donnerfaust Saloon</b><small>Interne Verwaltung</small></div></div><nav>${nav}</nav><div class="sidefoot"><span class="online"></span>${esc(profile.display_name)} · ${esc(role.label)}<br><button id="switchEmployee" class="mini" style="margin-top:9px">Mitarbeiter wechseln</button></div></aside><main class="main"><header class="top"><div class="topTitle"><button class="hamb" id="hamb" type="button" aria-label="Menü öffnen" aria-expanded="false">☰</button><img class="topbrandlogo" src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Saloon"><div><span class="crumb">DONNERFAUST SALOON</span><h2>${esc(pageTitle())}</h2></div></div><div class="topright"><span class="online"></span><b>${esc(profile.display_name)}</b><span class="avatar">${esc(initials(profile.display_name))}</span></div></header><section class="content">${content}</section></main><div id="modalroot"></div>`;
+ document.body.innerHTML=`<div class="nav-overlay" id="navOverlay"></div><aside class="sidebar" id="sidebar"><div class="brand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><div><b>Donnerfaust Barrelworks</b><small>Interne Verwaltung</small></div></div><nav>${nav}</nav><div class="sidefoot"><span class="online"></span>${esc(profile.display_name)} · ${esc(role.label)}<br><button id="switchEmployee" class="mini" style="margin-top:9px">Mitarbeiter wechseln</button></div></aside><main class="main"><header class="top"><div class="topTitle"><button class="hamb" id="hamb" type="button" aria-label="Menü öffnen" aria-expanded="false">☰</button><img class="topbrandlogo" src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"><div><span class="crumb">DONNERFAUST BARRELWORKS</span><h2>${esc(pageTitle())}</h2></div></div><div class="topright"><span class="online"></span><b>${esc(profile.display_name)}</b><span class="avatar">${esc(initials(profile.display_name))}</span></div></header><section class="content">${content}</section></main><div id="modalroot"></div>`;
  const switchEmployee=$("#switchEmployee");
  if(switchEmployee) switchEmployee.addEventListener("click",async e=>{e.preventDefault();const oldProfile=profile;if(oldProfile?.user_id)await auditLog("Mitarbeiter abgemeldet","session",oldProfile.user_id,{display_name:oldProfile.display_name,reason:"Mitarbeiterwechsel"});if(presenceChannel){try{await supabaseClient.removeChannel(presenceChannel)}catch(_){}presenceChannel=null;}stopOrderRealtime();const token=sessionStorage.getItem("vineyard_employee_session")||"";if(token){try{await supabaseClient.rpc("vineyard_revoke_employee_session",{p_token:token})}catch(_){}}sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";profile=null;role=null;await selectEmployee(true)});
 }
@@ -220,8 +220,8 @@ async function dashboard(){
  const openOrders=orderCount.error?0:(orderCount.count||0);
  return `
   <div class="welcome">
-   <div><div class="eyebrow">DONNERFAUST SALOON</div><h1>Willkommen, ${esc(profile.display_name)}</h1><p>Deine aktuelle Übersicht für den Weinbetrieb.</p></div>
-   <div class="welcomegrape"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Saloon"></div>
+   <div><div class="eyebrow">DONNERFAUST BARRELWORKS</div><h1>Willkommen, ${esc(profile.display_name)}</h1><p>Deine aktuelle Übersicht für den Weinbetrieb.</p></div>
+   <div class="welcomegrape"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div>
   </div>
   <div class="overviewgrid">
    <button class="overviewcard" data-page-action="invoices"><div class="overviewicon invoice">▤</div><div class="overviewtext"><small>OFFENE RECHNUNGEN</small><b>${openInvoices}</b><span>Rechnungsmenü öffnen</span></div><span class="arrow">→</span></button>
@@ -526,11 +526,11 @@ async function family(){
   '</div>';
  };
  const balanceCards=["Familienkonto","Unternehmenskonto"].map(name=>'<div class="stat"><span class="icon">▣</span><div><small>'+name.toUpperCase()+'</small><b>'+money(accountBalance(name))+'</b></div></div>').join("");
- const history=entries.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString("de-DE"))+'</td><td>'+esc(x.company_key==="saloon"?"Donnerfaust Saloon":"Donnerfaust Kebab")+'</td><td>'+(x.entry_type==="deposit"?'<span class="badge good">Einzahlung</span>':'<span class="badge bad">Auszahlung</span>')+'</td><td><b>'+money(x.amount)+'</b></td><td>'+esc(x.destination_account)+'</td><td>'+esc(x.employee_name||"—")+'</td><td>'+esc(x.note||"")+'</td></tr>').join("")||'<tr><td colspan="7" class="muted">Noch keine Familienbuchungen vorhanden.</td></tr>';
+ const history=entries.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString("de-DE"))+'</td><td>'+esc(x.company_key==="saloon"?"Donnerfaust Barrelworks":"Donnerfaust Kebab")+'</td><td>'+(x.entry_type==="deposit"?'<span class="badge good">Einzahlung</span>':'<span class="badge bad">Auszahlung</span>')+'</td><td><b>'+money(x.amount)+'</b></td><td>'+esc(x.destination_account)+'</td><td>'+esc(x.employee_name||"—")+'</td><td>'+esc(x.note||"")+'</td></tr>').join("")||'<tr><td colspan="7" class="muted">Noch keine Familienbuchungen vorhanden.</td></tr>';
  const weekLabel=state.week_start?new Date(String(state.week_start).slice(0,10)+"T12:00:00").toLocaleDateString("de-DE"):"—";
  return '<div class="intro"><div><div class="eyebrow">FAMILIENVERWALTUNG</div><h1>Familie</h1><p>Familienkasse, Unternehmensbeiträge und wöchentliche Abrechnungen an einem Ort.</p></div>'+(canWithdraw?'<button type="button" class="btn gold" data-family-withdraw>− Auszahlung</button>':'')+'</div>'+
  '<div class="stats">'+balanceCards+'</div>'+
- '<div class="family-grid">'+companyCard(saloon,"saloon","Donnerfaust Saloon · Destillerie",false)+companyCard(kebab,"kebab","Donnerfaust Kebab",true)+'</div>'+
+ '<div class="family-grid">'+companyCard(saloon,"saloon","Donnerfaust Barrelworks · Destillerie",false)+companyCard(kebab,"kebab","Donnerfaust Kebab",true)+'</div>'+
  '<div class="panel"><div class="panelhead"><b>Familienkasse – Buchungshistorie</b><span class="badge good">'+entries.length+' Einträge</span></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>UNTERNEHMEN</th><th>BUCHUNG</th><th>BETRAG</th><th>KONTO</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+history+'</tbody></table></div></div>'+
  '<div class="family-footnote">Abrechnungswoche ab Montag, '+esc(weekLabel)+'. Familienrat darf Einzahlungen erfassen, aber keine Beitragssätze ändern oder Auszahlungen vornehmen.</div>';
 }
@@ -562,7 +562,7 @@ async function employees(){
 function manualGuide(){
  const sections=[
  {id:"start",title:"Erste Schritte und Anmeldung",tags:"passwort mitarbeiter login",body:`
- <ol><li>Öffne die Website des Donnerfaust Saloon.</li><li>Wähle deinen eigenen Mitarbeiternamen aus.</li><li>Gib das persönliche Passwort ein und tippe auf <b>Anmelden</b>.</li><li>Prüfe oben rechts, ob dein Name angezeigt wird. Unten im Menü stehen dein Name und deine Rolle.</li></ol>
+ <ol><li>Öffne die Website des Donnerfaust Barrelworks.</li><li>Wähle deinen eigenen Mitarbeiternamen aus.</li><li>Gib das persönliche Passwort ein und tippe auf <b>Anmelden</b>.</li><li>Prüfe oben rechts, ob dein Name angezeigt wird. Unten im Menü stehen dein Name und deine Rolle.</li></ol>
  <p><b>Mitarbeiter wechseln:</b> Nutze unten links „Mitarbeiter wechseln“, wenn du dich abmelden oder eine andere berechtigte Person anmelden möchtest. Gib niemals dein Passwort an andere weiter und arbeite nicht unter dem Namen einer anderen Person.</p>
  <p><b>Passwort fehlt oder wird abgelehnt?</b> Prüfe die Eingabe und wähle bei Bedarf „Zurück“, um den Mitarbeiternamen erneut auszuwählen. Wenn für deinen Zugang kein Passwort eingerichtet ist oder es weiterhin nicht funktioniert, wende dich an eine dazu berechtigte Führungskraft.</p>`},
  {id:"dashboard",title:"Übersicht",tags:"startseite offene rechnungen bestellungen online live",body:`
@@ -613,7 +613,7 @@ function manualGuide(){
  <ul><li><b>Seite lädt nicht:</b> Prüfe die Internetverbindung und lade die Website einmal neu.</li><li><b>Du wirst abgemeldet:</b> Melde dich erneut mit deinem eigenen Mitarbeiternamen und Passwort an.</li><li><b>Menü fehlt:</b> Prüfe, ob du mit dem richtigen Mitarbeiterkonto angemeldet bist. Menüs sind rollenabhängig.</li><li><b>Speichern schlägt fehl:</b> Lies die Fehlermeldung, kontrolliere Pflichtfelder und versuche nicht, den Vorgang mehrfach parallel zu speichern.</li><li><b>Daten scheinen veraltet:</b> Warte kurz auf die Aktualisierung und lade die Seite einmal neu. Prüfe, ob der Vorgang tatsächlich gespeichert wurde, bevor du ihn erneut anlegst.</li><li><b>Bestand, Kasse oder Rechnung weichen ab:</b> Erstelle keine improvisierte Gegenbuchung. Sichere die relevanten Angaben und melde die Abweichung einer berechtigten Führungskraft.</li><li><b>Ungewöhnliche oder kritische Fehlermeldung:</b> Notiere die Seite, den Zeitpunkt und den betroffenen Vorgang. Teile niemals Passwörter oder geheime Schlüssel mit.</li></ul>
  <p><b>Goldene Regel:</b> Erst prüfen, dann buchen. Wenn du nicht sicher bist, ob eine Buchung bereits gespeichert wurde, kontrolliere die Liste, bevor du einen zweiten Versuch startest.</p>`}
  ];
- return '<div class="intro"><div><div class="eyebrow">MITARBEITERHANDBUCH</div><h1>Betriebsanleitung</h1><p>Schritt-für-Schritt-Hilfe für den täglichen Betrieb des Donnerfaust Saloon. Die sichtbaren Menüs und Berechtigungen können je nach Mitarbeiterrolle abweichen.</p></div></div>'+
+ return '<div class="intro"><div><div class="eyebrow">MITARBEITERHANDBUCH</div><h1>Betriebsanleitung</h1><p>Schritt-für-Schritt-Hilfe für den täglichen Betrieb des Donnerfaust Barrelworks. Die sichtbaren Menüs und Berechtigungen können je nach Mitarbeiterrolle abweichen.</p></div></div>'+
  '<div class="panel" style="margin-bottom:16px"><label for="manualSearch"><b>Anleitung durchsuchen</b></label><input id="manualSearch" type="search" placeholder="Zum Beispiel: Bestellung, Rabatt, Passwort …" style="width:100%;margin-top:8px"><small class="muted">Suche nach einem Menüpunkt oder Stichwort. Tippe auf einen Abschnitt, um ihn zu öffnen.</small></div>'+
  '<div id="manualSections" class="manual-sections">'+sections.map((x,i)=>'<details class="panel manual-section" data-search="'+esc((x.title+" "+x.tags).toLowerCase())+'" '+(i===0?'open':'')+'><summary style="cursor:pointer;font-weight:700;padding:4px 0">'+esc(x.title)+'</summary><div style="padding-top:14px;line-height:1.65">'+x.body+'</div></details>').join("")+'</div>'+
  '<div class="panel" style="margin-top:16px"><b>Hinweis für alle Mitarbeiter</b><p class="muted">Dieses Handbuch beschreibt die Arbeitsweise anhand der derzeit sichtbaren Menüs und Validierungen. Es ändert keine Systemrechte oder Betriebsfunktionen. Bei Abweichungen zwischen Anleitung und Website gilt die tatsächliche Anzeige; melde die Abweichung der Führungskraft, damit das Handbuch aktualisiert werden kann.</p></div>';
@@ -740,7 +740,7 @@ function bind(){
   actionButton.dataset.busy="1";
   actionButton.disabled=true;
   try{await action(actionButton.dataset.action,actionButton)}
-  catch(err){console.error("Donnerfaust Saloon Aktion:",err);alert(err?.message||String(err))}
+  catch(err){console.error("Donnerfaust Barrelworks Aktion:",err);alert(err?.message||String(err))}
   finally{actionButton.disabled=false;actionButton.dataset.busy="0"}
  };
  if(page==="production"){
@@ -801,7 +801,7 @@ function bind(){
  });
  $$("[data-family-deposit]").forEach(b=>b.onclick=async()=>{
   const key=b.dataset.familyDeposit,select=document.querySelector('[data-family-destination="'+key+'"]'),account=select?.value||"Familienkonto";
-  if(!confirm("Den berechneten Familienbeitrag für "+(key==="saloon"?"Donnerfaust Saloon":"Donnerfaust Kebab")+" auf das "+account+" buchen?"))return;
+  if(!confirm("Den berechneten Familienbeitrag für "+(key==="saloon"?"Donnerfaust Barrelworks":"Donnerfaust Kebab")+" auf das "+account+" buchen?"))return;
   b.disabled=true;try{const r=await supabaseClient.rpc("vineyard_family_deposit",{p_company_key:key,p_destination_account:account});if(r.error)throw r.error;await auditLog("Familienbeitrag eingezahlt","family",r.data?.id||null,{company_key:key,amount:r.data?.amount,destination_account:account,balance_snapshot:r.data?.balance_snapshot,percent:r.data?.percent});alert("Familienbeitrag von "+money(r.data?.amount)+" wurde eingetragen.");await render();}catch(err){alert(err.message||String(err));b.disabled=false;}
  });
  $$("[data-family-withdraw]").forEach(b=>b.onclick=()=>{
@@ -1138,10 +1138,10 @@ async function shareInvoice(id){
 async function publicInvoice(token){
  const {data,error}=await supabaseClient.rpc("vineyard_public_invoice",{p_share_token:token});
  const invoice=data?.invoice;
- if(error||!invoice)return document.body.innerHTML='<div class="publicInvoice"><div class="publicInvoiceBox"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Saloon"></div><h1>Rechnung nicht verfügbar</h1><p>Der Link ist ungültig oder die Rechnung wurde storniert.</p></div></div>';
+ if(error||!invoice)return document.body.innerHTML='<div class="publicInvoice"><div class="publicInvoiceBox"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Rechnung nicht verfügbar</h1><p>Der Link ist ungültig oder die Rechnung wurde storniert.</p></div></div>';
  const items=Array.isArray(data.items)?data.items:[];
  const total=items.reduce((s,x)=>s+Number(x.line_total||0),0);
- document.body.innerHTML='<main class="publicInvoice"><div class="publicInvoiceBox"><div class="publicHead"><div><div class="eyebrow">DONNERFAUST SALOON</div><h1>Rechnung</h1><p>Schreibgeschützter Handelsnachweis</p></div><div class="publicNumber">'+esc(invoice.invoice_number)+'</div></div><div class="publicMeta"><div><small>VORGANG</small><b>'+esc(invoice.invoice_type)+'</b></div><div><small>HANDELSPARTNER</small><b>'+esc(invoice.partner_name)+'</b></div><div><small>DATUM</small><b>'+esc(new Date(invoice.created_at).toLocaleString("de-DE"))+'</b></div><div><small>STATUS</small><b>'+esc(invoice.status)+'</b></div><div><small>MITARBEITER</small><b>'+esc(invoice.employee_name||"—")+'</b></div></div><div class="publicTable"><table><thead><tr><th>Artikel</th><th>Menge</th><th>Einzelpreis</th><th>Gesamt</th></tr></thead><tbody>'+items.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+Number(x.quantity).toLocaleString("de-DE")+' '+esc(x.unit)+'</td><td>'+money(x.unit_price)+'</td><td>'+money(x.line_total)+'</td></tr>').join("")+'</tbody></table></div><div class="publicTotal"><span>Gesamtsumme</span><b>'+money(total)+'</b></div><p class="publicReadonly">Diese Ansicht ist schreibgeschützt. Es besteht kein Zugriff auf die interne Vineyard-Verwaltung.</p></div></main>';
+ document.body.innerHTML='<main class="publicInvoice"><div class="publicInvoiceBox"><div class="publicHead"><div><div class="eyebrow">DONNERFAUST BARRELWORKS</div><h1>Rechnung</h1><p>Schreibgeschützter Handelsnachweis</p></div><div class="publicNumber">'+esc(invoice.invoice_number)+'</div></div><div class="publicMeta"><div><small>VORGANG</small><b>'+esc(invoice.invoice_type)+'</b></div><div><small>HANDELSPARTNER</small><b>'+esc(invoice.partner_name)+'</b></div><div><small>DATUM</small><b>'+esc(new Date(invoice.created_at).toLocaleString("de-DE"))+'</b></div><div><small>STATUS</small><b>'+esc(invoice.status)+'</b></div><div><small>MITARBEITER</small><b>'+esc(invoice.employee_name||"—")+'</b></div></div><div class="publicTable"><table><thead><tr><th>Artikel</th><th>Menge</th><th>Einzelpreis</th><th>Gesamt</th></tr></thead><tbody>'+items.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+Number(x.quantity).toLocaleString("de-DE")+' '+esc(x.unit)+'</td><td>'+money(x.unit_price)+'</td><td>'+money(x.line_total)+'</td></tr>').join("")+'</tbody></table></div><div class="publicTotal"><span>Gesamtsumme</span><b>'+money(total)+'</b></div><p class="publicReadonly">Diese Ansicht ist schreibgeschützt. Es besteht kein Zugriff auf die interne Vineyard-Verwaltung.</p></div></main>';
 }
 async function stockModal(id=null,mode=null){
  const [{data:items=[],error},{data:employees=[],error:employeeError}]=await Promise.all([
@@ -1451,7 +1451,7 @@ async function auditLog(action,entity,entityId,details){
  }catch(err){console.warn("Audit-Log:",err)}
 }
 function showBootError(err){
- console.error("Donnerfaust Saloon Startfehler:",err);
- document.body.innerHTML='<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Saloon"></div><h1>Donnerfaust Saloon</h1><p>Die Anwendung konnte nicht gestartet werden.</p></div><div class="error">Technischer Fehler beim Start.<br><small>'+esc(err?.message||String(err))+'</small></div><button class="btn primary" onclick="location.reload()">Erneut versuchen</button></div></div>';
+ console.error("Donnerfaust Barrelworks Startfehler:",err);
+ document.body.innerHTML='<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>Die Anwendung konnte nicht gestartet werden.</p></div><div class="error">Technischer Fehler beim Start.<br><small>'+esc(err?.message||String(err))+'</small></div><button class="btn primary" onclick="location.reload()">Erneut versuchen</button></div></div>';
 }
 init().catch(showBootError);
