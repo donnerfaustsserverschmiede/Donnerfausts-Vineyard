@@ -1,5 +1,5 @@
 import {listGameRoutes} from './rp-routes.mjs';
-import {createFamilyInventory} from './family-inventory.mjs';
+import {createFamilyInventory,createFamilyGameTrades} from './family-inventory.mjs';
 import {createAuth,hasPermission} from './auth.mjs';
 import {createOrders} from './orders.mjs';
 import {createRecipes} from './recipes.mjs';
@@ -14,7 +14,7 @@ const rows=r=>r[0]?.results??[];
 export function createRpc(db){
  const auth=createAuth(db),orders=createOrders(db),recipes=createRecipes(db),ops=createOperations(db);
  const presence=new Map();
- const familyInventory=createFamilyInventory(db);
+ const familyInventory=createFamilyInventory(db),familyGameTrades=createFamilyGameTrades(db);
  const read=createReadApi(db,auth),finance=createFinance(db),invoices=createInvoices(db),trades=createTrades(db);
  const publicHandlers=Object.freeze({
   vineyard_order_products:async()=>rows(await db.query("SELECT id,item_name,unit,sale_price,CASE WHEN owner_customer_id IS NULL THEN 0 ELSE 1 END AS owner_customer_id,is_branded FROM vineyard_inventory WHERE category='Produkte' AND is_available=1 AND sale_price>0 ORDER BY item_name")),
@@ -55,6 +55,8 @@ export function createRpc(db){
   vineyard_pay_commission:(a,p)=>finance.payCommission(a,p),
   vineyard_family_overview:a=>finance.overview(a),
   vineyard_family_inventory_list:a=>familyInventory.list(a),
+  vineyard_family_game_trade_overview:a=>familyGameTrades.overview(a),
+  vineyard_family_game_trade_book:(a,p)=>familyGameTrades.book(a,p),
   vineyard_family_game_routes_list:a=>listGameRoutes(db,a),
   vineyard_family_set_percent:(a,p)=>finance.setPercent(a,p),
   vineyard_family_save_report:(a,p)=>finance.saveReport(a,p),
