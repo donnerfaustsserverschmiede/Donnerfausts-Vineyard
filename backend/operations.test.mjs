@@ -61,13 +61,13 @@ test('employee changes respect rank, protect master, revoke credentials and pres
   const lead={...a,user_id:'e2',role_key:'lead'};
   await assert.rejects(ops.employee(lead,{p_action:'delete',p_employee_id:'e1'}));
   await assert.rejects(ops.employee(a,{p_action:'create',p_display_name:'New master',p_role_key:'master',p_password:'test-password-123'}));
-  const e=await ops.employee(a,{p_action:'create',p_display_name:'New staff',p_role_key:'staff',p_password:'test-password-123'});
+  const e=await ops.employee(a,{p_action:'create',p_display_name:'New staff',p_first_name:'New',p_last_name:'Staff',p_email:'staff@example.test',p_role_key:'staff',p_password:'test-password-123'});
   const auth=createAuth(adapter);
-  const token=await auth.login('new staff','test-password-123');assert.ok(token);
-  await assert.rejects(ops.employee(lead,{p_action:'update',p_employee_id:e.user_id,p_display_name:'New staff',p_role_key:'lead'}));
-  await ops.employee(lead,{p_action:'update',p_employee_id:e.user_id,p_display_name:'Staff renamed',p_role_key:'staff',p_password:'new-test-password'});
+  const token=await auth.login('staff@example.test','test-password-123');assert.ok(token);
+  await assert.rejects(ops.employee(lead,{p_action:'update',p_employee_id:e.user_id,p_display_name:'New staff',p_first_name:'New',p_last_name:'Staff',p_email:'staff@example.test',p_role_key:'lead'}));
+  await ops.employee(lead,{p_action:'update',p_employee_id:e.user_id,p_display_name:'Staff renamed',p_first_name:'Staff',p_last_name:'Renamed',p_email:'staff@example.test',p_role_key:'staff',p_password:'new-test-password'});
   assert.equal(await auth.actor(token),null);assert.equal(await auth.login(e.user_id,'test-password-123'),null);
-  const next=await auth.login('Staff renamed','new-test-password');assert.ok(next);
+  const next=await auth.login('staff@example.test','new-test-password');assert.ok(next);
   await ops.employee(a,{p_action:'delete',p_employee_id:e.user_id});
   assert.equal(await auth.actor(next),null);
   assert.equal(db.prepare('SELECT active FROM vineyard_profiles WHERE user_id=?').get(e.user_id).active,0);
