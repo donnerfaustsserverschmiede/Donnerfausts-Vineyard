@@ -58,6 +58,8 @@ export function createRpc(db){
   vineyard_pay_commission:(a,p)=>finance.payCommission(a,p),
   vineyard_family_overview:a=>finance.overview(a),
   vineyard_family_inventory_list:a=>familyInventory.list(a),
+  vineyard_family_inventory_overview:(a,p)=>familyInventory.overview(a,p),
+  vineyard_family_inventory_manage:(a,p)=>familyInventory.manage(a,p),
   vineyard_family_game_cash_overview:a=>familyGameCash.overview(a),
   vineyard_family_game_cash_book:(a,p)=>familyGameCash.book(a,p),
   vineyard_family_game_trade_overview:a=>familyGameTrades.overview(a),
