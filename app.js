@@ -81,13 +81,13 @@ async function selectEmployee(forcePicker=true){
   if(!result.error&&result.data&&!result.data.must_change_password){setCurrentEmployee(result.data);await render();startPresence();return;}
  }
  sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";
- document.body.innerHTML='<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>Mitarbeiteranmeldung</p></div><form id="employeePasswordForm"><label>Name<input name="employee" autocomplete="username" required></label><label>Passwort<input name="password" type="password" autocomplete="current-password" required></label><div id="employeePasswordError" class="error" style="display:none"></div><div class="actions"><button type="submit" class="btn primary">Anmelden</button></div></form></div></div>';
+ document.body.innerHTML='<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>Mitarbeiteranmeldung</p></div><form id="employeePasswordForm"><label>E-Mail-Adresse<input type="email" name="employee" autocomplete="username" required></label><label>Passwort<input name="password" type="password" autocomplete="current-password" required></label><div id="employeePasswordError" class="error" style="display:none"></div><div class="actions"><button type="submit" class="btn primary">Anmelden</button></div></form></div></div>';
  const form=$("#employeePasswordForm"),eb=$("#employeePasswordError");
  form.onsubmit=async ev=>{
   ev.preventDefault();const button=ev.submitter;button.disabled=true;eb.style.display="none";
   try{
    const {data:token,error}=await barrelworksClient.rpc("vineyard_check_employee_password",{p_employee_id:form.elements.employee.value.trim(),p_password:form.elements.password.value});
-   if(error||!token)throw Error(error?.message||"Name oder Passwort ist falsch.");
+   if(error||!token)throw Error(error?.message||"E-Mail-Adresse oder Passwort ist falsch.");
    sessionStorage.setItem("vineyard_employee_session",token);
    const r=await barrelworksClient.rpc("barrelworks_current_employee");
    if(r.error||!r.data)throw Error("Sitzung konnte nicht geladen werden.");
@@ -120,7 +120,7 @@ async function dashboard(){
  const openOrders=orderCount.error?0:(orderCount.count||0);
  return `
   <div class="welcome">
-   <div><div class="eyebrow">DONNERFAUST BARRELWORKS</div><h1>Willkommen, ${esc(profile.display_name)}</h1><p>Deine aktuelle Übersicht für den Weinbetrieb.</p></div>
+   <div><div class="eyebrow">DONNERFAUST BARRELWORKS</div><h1>Willkommen, ${esc(profile.first_name||profile.display_name)}</h1><p>Deine aktuelle Übersicht für den Weinbetrieb.</p></div>
    <div class="welcomegrape"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div>
   </div>
   <div class="overviewgrid">
@@ -1272,7 +1272,9 @@ async function employeeModal(id){
   .map(r=>({value:r.key,label:r.label}));
  if(!options.length)throw Error("Deine Rolle darf keine Mitarbeiterrollen vergeben.");
  modal(id?"Mitarbeiter bearbeiten":"Mitarbeiter hinzufügen",
-  field("Name","display_name","text",employee?.display_name||"",true)+
+  field("Vorname (Ingame)","first_name","text",employee?.first_name||"",true)+
+  field("Nachname (Ingame)","last_name","text",employee?.last_name||"",true)+
+  field("E-Mail-Adresse","email","email",employee?.email||"",true)+
   selectField("Rolle","role_key",options,employee?.role_key||"mitarbeiter")+
   '<label>Passwort'+
   '<input name="password" type="password" autocomplete="new-password" minlength="8" '+(id?'':'required')+' placeholder="'+(id?'Leer lassen, wenn das Passwort unverändert bleiben soll.':'Mindestens 8 Zeichen')+'">'+
@@ -1281,13 +1283,14 @@ async function employeeModal(id){
    const password=String(v.password||"").trim();
    const result=await barrelworksClient.rpc("vineyard_manage_employee",{
     p_action:id?"update":"create",
+    p_first_name:v.first_name.trim(),p_last_name:v.last_name.trim(),p_email:v.email.trim(),
     p_employee_id:id||null,
-    p_display_name:v.display_name.trim(),
+    p_display_name:(v.first_name.trim()+' '+v.last_name.trim()),
     p_role_key:v.role_key,
     p_password:password||null
    });
    if(result.error)throw result.error;
-   await auditLog(id?"Mitarbeiter geändert":"Mitarbeiter angelegt","employee",result.data?.user_id||id,{role_key:v.role_key,old_role_key:employee?.role_key||null,display_name:v.display_name.trim(),old_display_name:employee?.display_name||null,password_changed:!!password,changes:{...(employee&&employee.display_name!==v.display_name.trim()?{name:{before:employee.display_name,after:v.display_name.trim()}}:{}),...(employee&&employee.role_key!==v.role_key?{role:{before:employee.role_key,after:v.role_key}}:{}),...(password?{password:"Passwort geändert (Wert nicht protokolliert)"}:{})}});
+   await auditLog(id?"Mitarbeiter geändert":"Mitarbeiter angelegt","employee",result.data?.user_id||id,{role_key:v.role_key,old_role_key:employee?.role_key||null,display_name:(v.first_name.trim()+' '+v.last_name.trim()),old_display_name:employee?.display_name||null,password_changed:!!password,changes:{...(employee&&employee.display_name!==(v.first_name.trim()+' '+v.last_name.trim())?{name:{before:employee.display_name,after:(v.first_name.trim()+' '+v.last_name.trim())}}:{}),...(employee&&employee.role_key!==v.role_key?{role:{before:employee.role_key,after:v.role_key}}:{}),...(password?{password:"Passwort geändert (Wert nicht protokolliert)"}:{})}});
   });
 }
 async function deleteEmployee(id){
