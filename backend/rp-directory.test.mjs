@@ -24,9 +24,13 @@ test('task workflow guards source state and review permissions',async()=>{
  await assert.rejects(()=>service.manage({role_key:'covenant'},p),/Keine Berechtigung/);
  await service.manage({role_key:'covenant',user_id:'u1'},{...p,p_action:'submit'});
  assert.deepEqual(statements[1].params,['task1','Offen']);
- assert.deepEqual(statements[2].params,['Zur Prüfung','task1']);
+ assert.deepEqual(statements[2].params,['task1','covenant']);
+ assert.deepEqual(statements[3].params,['Zur Prüfung','u1','','task1']);
  await service.manage({role_key:'council',user_id:'u2'},p);
  assert.deepEqual(statements[1].params,['task1','Zur Prüfung']);
- assert.deepEqual(statements[2].params,['Abgeschlossen','task1']);
- assert.ok(statements[3].sql.includes('barrelworks_rp_events'));
+ assert.deepEqual(statements[2].params,['task1','council']);
+ assert.ok(statements[3].sql.includes('barrelworks_game_task_rewards'));
+ assert.ok(statements[4].sql.includes('barrelworks_family_game_cash'));
+ assert.deepEqual(statements[5].params,['Abgeschlossen','task1']);
+ assert.ok(statements[6].sql.includes('barrelworks_rp_events'));
 });
