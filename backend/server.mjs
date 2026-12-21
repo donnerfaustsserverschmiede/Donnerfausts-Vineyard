@@ -10,15 +10,16 @@ const server=createServer(async(req,res)=>{
  res.setHeader('Content-Type','application/json; charset=utf-8');
  const send=(status,body)=>{res.statusCode=status;res.end(JSON.stringify(body));};
  if(req.method!=='GET')return send(405,{error:'Method not allowed'});
- if(req.url==='/healthz')return send(200,{status:'ok',mode:'migration-staging'});
- if(req.url==='/readyz'){
+ const path=new URL(req.url,'http://localhost').pathname.replace(/\/+$/,'')||'/';
+ if(path==='/healthz')return send(200,{status:'ok',mode:'migration-staging'});
+ if(path==='/readyz'){
   try{
    const db=createD1();
    await db.query('SELECT 1 AS ok');
+   console.log('D1 readiness: reachable');
    return send(200,{database:'reachable',application:'not-released'});
-  }catch{return send(503,{database:'not-ready',application:'not-released'});}
+  }catch{console.log('D1 readiness: not-ready');return send(503,{database:'not-ready',application:'not-released'});}
  }
- const path=new URL(req.url,'http://localhost').pathname;
  if(path==='/'||path==='/index.html'||path==='/style.css'){
   try{
    const css=path==='/style.css';
