@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFamilyInventory,familyInventoryPermission,createFamilyGameTrades} from './family-inventory.mjs';
+import {createFamilyInventory,familyInventoryPermission,createFamilyGameTrades,familyGameCashPermission,createFamilyGameCash} from './family-inventory.mjs';
 import {listGameRoutes} from './rp-routes.mjs';
 
 for(const [name,read] of [
@@ -56,4 +56,20 @@ test('game trade records price and opposite stock deltas in one batch without to
   assert.ok(st[1].sql.includes('quantity+?>=0'));
   assert.ok(st.every(s=>!/(vineyard_cashbook|vineyard_inventory|vineyard_trades)/.test(s.sql)));
  }
+});
+
+test('fictional cash role matrix',()=>{
+ for(const role_key of ['master','council','leadership','covenant','barrelworker','unknown']){
+  const a={role_key};
+  assert.equal(familyGameCashPermission(a,'read'),['master','council','leadership','covenant'].includes(role_key));
+  assert.equal(familyGameCashPermission(a,'Einzahlung'),['master','council','leadership','covenant'].includes(role_key));
+  assert.equal(familyGameCashPermission(a,'Auszahlung'),['master','council'].includes(role_key));
+  assert.equal(familyGameCashPermission({...a,must_change_password:true},'Einzahlung'),false);
+ }
+});
+test('fictional cash denies unauthorized withdrawals and invalid amounts',async()=>{
+ const service=createFamilyGameCash({query:async()=>assert.fail('unexpected query'),batch:async()=>assert.fail('unexpected batch')});
+ const p={p_direction:'Auszahlung',p_amount_cents:100,p_booking_id:'12345678-1234-1234-1234-123456789012'};
+ for(const role_key of ['leadership','covenant','barrelworker'])await assert.rejects(()=>service.book({role_key},p),/Keine Berechtigung/);
+ await assert.rejects(()=>service.book({role_key:'council'},{...p,p_amount_cents:0}),/Ungültige Buchung/);
 });
