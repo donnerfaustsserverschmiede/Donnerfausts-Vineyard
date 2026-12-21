@@ -76,6 +76,12 @@ export function createGameTasks(db){
   const r=await db.batch([S("SELECT t.*,r.commission_cents,r.cash_cents,r.created_at AS settled_at FROM barrelworks_rp_tasks t LEFT JOIN barrelworks_game_task_rewards r ON r.task_id=t.id ORDER BY CASE status WHEN 'Offen' THEN 0 WHEN 'Zur Prüfung' THEN 1 ELSE 2 END,t.created_at DESC,t.id DESC"),S("SELECT * FROM barrelworks_rp_events WHERE entity='task' ORDER BY created_at DESC,id DESC LIMIT 100")]);
   return {tasks:rows(r[0]),history:rows(r[1]),can_manage:directoryPermission(a,'manage'),can_review:directoryPermission(a,'review')};
  }
+ async function commissions(a){
+  requireRole(a,'read');
+  const all=['master','council','leadership'].includes(a.role_key);
+  const r=await db.query("SELECT recipient_id,recipient_name,SUM(commission_cents) AS commission_cents,COUNT(*) AS count FROM barrelworks_game_task_rewards"+(all?"":" WHERE recipient_id=?")+" GROUP BY recipient_id,recipient_name ORDER BY recipient_name,recipient_id",all?[]:[a.user_id]);
+  return rows(r[0]);
+ }
  async function manage(a,p={}){
   const action=p.p_action;
   if(!['create','edit','submit','approve','reopen','cancel'].includes(action))throw Error('Ungültige Aktion.');
@@ -107,5 +113,5 @@ export function createGameTasks(db){
   }
   st.push(event(a,'task',id,action));return finish(db,st,id);
  }
- return Object.freeze({overview,manage});
+ return Object.freeze({overview,manage,commissions});
 }
