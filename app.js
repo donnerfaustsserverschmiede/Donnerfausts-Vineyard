@@ -101,12 +101,12 @@ function setCurrentEmployee(employee){
  currentEmployeeId=employee.user_id;sessionStorage.setItem("vineyard_employee_id",currentEmployeeId);
 }
 function shell(content){
- const nav=NAV.filter(n=>can(n[3])||role?.key==="admin").map(n=>`<button type="button" class="nav ${page===n[0]?"active":""}" data-page="${n[0]}"><i>${n[1]}</i>${n[2]}</button>`).join("");
+ const nav=NAV.filter(n=>n[0]==="family"?can("family_access"):can(n[3])||role?.key==="admin").map(n=>`<button type="button" class="nav ${page===n[0]?"active":""}" data-page="${n[0]}"><i>${n[1]}</i>${n[2]}</button>`+(n[0]==="family"?`<button type="button" class="nav ${page==="familyInventory"?"active":""}" data-page="familyInventory" style="padding-left:32px"><i>↳</i>Familienlager</button>`:"")).join("");
  document.body.innerHTML=`<div class="nav-overlay" id="navOverlay"></div><aside class="sidebar" id="sidebar"><div class="brand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><div><b>Donnerfaust Barrelworks</b><small>Interne Verwaltung</small></div></div><nav>${nav}</nav><div class="sidefoot"><span class="online"></span>${esc(profile.display_name)} · ${esc(role.label)}<br><button id="switchEmployee" class="mini" style="margin-top:9px">Mitarbeiter wechseln</button></div></aside><main class="main"><header class="top"><div class="topTitle"><button class="hamb" id="hamb" type="button" aria-label="Menü öffnen" aria-expanded="false">☰</button><img class="topbrandlogo" src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"><div><span class="crumb">DONNERFAUST BARRELWORKS</span><h2>${esc(pageTitle())}</h2></div></div><div class="topright"><span class="online"></span><b>${esc(profile.display_name)}</b><span class="avatar">${esc(initials(profile.display_name))}</span></div></header><section class="content">${content}</section></main><div id="modalroot"></div>`;
  const switchEmployee=$("#switchEmployee");
  if(switchEmployee) switchEmployee.addEventListener("click",async e=>{e.preventDefault();const oldProfile=profile;if(oldProfile?.user_id)await auditLog("Mitarbeiter abgemeldet","session",oldProfile.user_id,{display_name:oldProfile.display_name,reason:"Mitarbeiterwechsel"});stopPresence();const token=sessionStorage.getItem("vineyard_employee_session")||"";if(token){try{await barrelworksClient.rpc("vineyard_revoke_employee_session",{p_token:token})}catch(_){}}sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";profile=null;role=null;await selectEmployee(true)});
 }
-function pageTitle(){return ({family:"Familie",dashboard:"Übersicht",customers:"Kunden",invoices:"Rechnungen",orders:"Bestellungen",inventory:"Lagerübersicht",purchase:"Einkauf",sales:"Verkauf",cash:"Kasse",employees:"Mitarbeiter",appointments:"Termine",commission:"Provision",manual:"Betriebsanleitung"})[page]||"Übersicht"}
+function pageTitle(){return ({family:"Familie",familyInventory:"Familienlager",dashboard:"Übersicht",customers:"Kunden",invoices:"Rechnungen",orders:"Bestellungen",inventory:"Lagerübersicht",purchase:"Einkauf",sales:"Verkauf",cash:"Kasse",employees:"Mitarbeiter",appointments:"Termine",commission:"Provision",manual:"Betriebsanleitung"})[page]||"Übersicht"}
 function initials(n){return String(n||"DF").split(" ").map(x=>x[0]).join("").slice(0,2).toUpperCase()}
 function stat(icon,label,value){return '<div class="stat"><span class="icon">'+icon+'</span><div><small>'+label+"</small><b>"+value+"</b></div></div>"}
 function intro(k,h,p,action,label){return '<div class="intro"><div><div class="eyebrow">'+k+"</div><h1>"+h+"</h1><p>"+p+"</p></div>"+(action?'<button type="button" class="btn gold" data-action="'+action+'">'+label+"</button>":"")+"</div>"}
@@ -409,13 +409,18 @@ async function commissions(){
  '</tbody></table></div></div>';
 }
 
+async function familyInventory(){
+ if(!can("family_access"))return errorBox("Keine Berechtigung.");
+ const familyInventoryResult=await barrelworksClient.rpc("vineyard_family_inventory_list");
+ const familyInventoryRows=asArray(familyInventoryResult.data).map(x=>'<tr><td>'+esc(x.item_name||"")+'</td><td>'+esc(x.unit||"")+'</td><td>'+esc(String(x.quantity??0))+'</td></tr>').join("");
+ const familyInventoryPanel='<div class="panel"><div class="panelhead"><b>Virtuelles Familienlager</b></div>'+(familyInventoryResult.error?errorBox(familyInventoryResult.error.message):'<div class="tablewrap"><table><thead><tr><th>ARTIKEL</th><th>EINHEIT</th><th>BESTAND</th></tr></thead><tbody>'+(familyInventoryRows||'<tr><td colspan="3">Keine Spielgegenstände vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
+ return intro("FAMILIE","Familienlager","Übersicht der virtuellen Spielgegenstände.",null,null)+familyInventoryPanel;
+}
+
 async function family(){
  const {data,error}=await barrelworksClient.rpc("vineyard_family_overview");
  if(error)return errorBox(error.message);
  const state=data||{},entries=asArray(state.entries);
- const familyInventoryResult=await barrelworksClient.rpc("vineyard_family_inventory_list");
- const familyInventoryRows=asArray(familyInventoryResult.data).map(x=>'<tr><td>'+esc(x.item_name||"")+'</td><td>'+esc(x.unit||"")+'</td><td>'+esc(String(x.quantity??0))+'</td></tr>').join("");
- const familyInventoryPanel='<div class="panel"><div class="panelhead"><b>Virtuelles Familienlager</b></div>'+(familyInventoryResult.error?errorBox(familyInventoryResult.error.message):'<div class="tablewrap"><table><thead><tr><th>ARTIKEL</th><th>EINHEIT</th><th>BESTAND</th></tr></thead><tbody>'+(familyInventoryRows||'<tr><td colspan="3">Keine Spielgegenstände vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
  const gameRoutes=await barrelworksClient.rpc("vineyard_family_game_routes_list");
  const gameRouteRows=asArray(gameRoutes.data).map(x=>'<tr><td>'+esc(x.title||"")+'</td><td>'+esc(x.route_type||"—")+'</td></tr>').join("");
  const gameRoutePanel='<div class="panel"><div class="panelhead"><b>RP-Spielrouten</b></div>'+(gameRoutes.error?errorBox(gameRoutes.error.message):'<div class="tablewrap"><table><thead><tr><th>ROUTENNAME</th><th>ROUTENTYP</th></tr></thead><tbody>'+(gameRouteRows||'<tr><td colspan="2">Keine Spielrouten vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
@@ -428,7 +433,7 @@ async function family(){
  return '<div class="intro"><div><div class="eyebrow">FAMILIENVERWALTUNG</div><h1>Familie</h1><p>Familienkasse und Buchungsübersicht an einem Ort.</p></div>'+(canWithdraw?'<button type="button" class="btn gold" data-family-withdraw>− Auszahlung</button>':'')+'</div>'+
  '<div class="stats">'+balanceCards+'</div>'+
  '<div class="panel"><div class="panelhead"><b>Familienkasse – Buchungshistorie</b><span class="badge good">'+entries.length+' Einträge</span></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>UNTERNEHMEN</th><th>BUCHUNG</th><th>BETRAG</th><th>KONTO</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+history+'</tbody></table></div></div>'+
- familyInventoryPanel+gameRoutePanel+
+ gameRoutePanel+
  '<div class="family-footnote">Abrechnungswoche ab Montag, '+esc(weekLabel)+'. Familienrat darf Einzahlungen erfassen, aber keine Beitragssätze ändern oder Auszahlungen vornehmen.</div>';
 }
 
@@ -519,8 +524,9 @@ function manualGuide(){
 function errorBox(t){return '<div class="panel"><b>Fehler</b><p class="muted">'+esc(t)+"</p></div>"}
 
 async function render(){
+ if((page==="family"||page==="familyInventory")&&!can("family_access"))page="dashboard";
  if(page==="recipes"||page==="production")page="dashboard";
- let content=page==="dashboard"?await dashboard():page==="invoices"?await invoices():page==="orders"?await orders():page==="customers"?await customers():page==="inventory"?await inventory():page==="recipes"?await recipes():page==="production"?await production():page==="purchase"?await trades("Einkauf"):page==="sales"?await trades("Verkauf"):page==="trades"?await trades("all"):page==="cash"?await cash():page==="family"?await family():page==="employees"?await employees():page==="appointments"?await appointments():page==="commission"?await commissions():page==="manual"?manualGuide():await dashboard();
+ let content=page==="dashboard"?await dashboard():page==="invoices"?await invoices():page==="orders"?await orders():page==="customers"?await customers():page==="inventory"?await inventory():page==="recipes"?await recipes():page==="production"?await production():page==="purchase"?await trades("Einkauf"):page==="sales"?await trades("Verkauf"):page==="trades"?await trades("all"):page==="cash"?await cash():page==="family"?await family():page==="familyInventory"?await familyInventory():page==="employees"?await employees():page==="appointments"?await appointments():page==="commission"?await commissions():page==="manual"?manualGuide():await dashboard();
  shell(content);bind();
  startInventoryRealtime();
  if(page==="orders")startOrderRealtime();else stopOrderRealtime();
