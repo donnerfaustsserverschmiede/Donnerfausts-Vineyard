@@ -317,3 +317,22 @@ CREATE TABLE IF NOT EXISTS "vineyard_trades" (
 
 CREATE TABLE IF NOT EXISTS barrelworks_sequences (name TEXT PRIMARY KEY, value INTEGER NOT NULL CHECK(value >= 0));
 INSERT OR IGNORE INTO barrelworks_sequences(name,value) VALUES ('invoice',0),('order',0);
+
+-- Transaction-local assertions: insert a failing value to abort a batch.
+CREATE TABLE IF NOT EXISTS barrelworks_assertions (ok INTEGER NOT NULL CHECK(ok=1));
+CREATE INDEX IF NOT EXISTS barrelworks_sessions_employee ON vineyard_employee_sessions(employee_id);
+CREATE INDEX IF NOT EXISTS barrelworks_sessions_expiration ON vineyard_employee_sessions(expires_at);
+CREATE INDEX IF NOT EXISTS barrelworks_order_items_order ON vineyard_order_items(order_id);
+CREATE INDEX IF NOT EXISTS barrelworks_order_items_inventory ON vineyard_order_items(inventory_id);
+CREATE INDEX IF NOT EXISTS barrelworks_orders_status ON vineyard_orders(status);
+CREATE INDEX IF NOT EXISTS barrelworks_movements_inventory ON vineyard_inventory_movements(inventory_id);
+CREATE INDEX IF NOT EXISTS barrelworks_invoice_items_invoice ON vineyard_invoice_items(invoice_id);
+CREATE INDEX IF NOT EXISTS barrelworks_cashbook_source ON vineyard_cashbook(source_type,source_id);
+CREATE UNIQUE INDEX IF NOT EXISTS barrelworks_order_cash_once ON vineyard_cashbook(source_id) WHERE source_type='order';
+CREATE TRIGGER IF NOT EXISTS barrelworks_stock_nonnegative_insert BEFORE INSERT ON vineyard_inventory WHEN NEW.quantity<0 BEGIN SELECT RAISE(ABORT,'Bestand kann nicht negativ werden.'); END;
+CREATE TRIGGER IF NOT EXISTS barrelworks_stock_nonnegative_update BEFORE UPDATE OF quantity ON vineyard_inventory WHEN NEW.quantity<0 BEGIN SELECT RAISE(ABORT,'Bestand kann nicht negativ werden.'); END;
+CREATE TRIGGER IF NOT EXISTS barrelworks_inventory_category_guard BEFORE UPDATE OF category ON vineyard_inventory WHEN NEW.category IS NOT OLD.category AND (EXISTS(SELECT 1 FROM vineyard_recipe_items WHERE inventory_id=OLD.id) OR EXISTS(SELECT 1 FROM vineyard_recipes WHERE output_inventory_id=OLD.id)) BEGIN SELECT RAISE(ABORT,'Lagerartikel wird in einem Rezept verwendet.'); END;
+CREATE TRIGGER IF NOT EXISTS barrelworks_recipe_output_insert BEFORE INSERT ON vineyard_recipes WHEN (SELECT category FROM vineyard_inventory WHERE id=NEW.output_inventory_id) IS NOT 'Produkte' BEGIN SELECT RAISE(ABORT,'Das Rezept-Ergebnis muss ein Produkt sein.'); END;
+CREATE TRIGGER IF NOT EXISTS barrelworks_recipe_output_update BEFORE UPDATE OF output_inventory_id ON vineyard_recipes WHEN (SELECT category FROM vineyard_inventory WHERE id=NEW.output_inventory_id) IS NOT 'Produkte' BEGIN SELECT RAISE(ABORT,'Das Rezept-Ergebnis muss ein Produkt sein.'); END;
+CREATE TRIGGER IF NOT EXISTS barrelworks_recipe_input_insert BEFORE INSERT ON vineyard_recipe_items WHEN NOT EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=NEW.inventory_id AND category IN ('Zutaten','Produkte')) BEGIN SELECT RAISE(ABORT,'Ungültige Rezeptzutat.'); END;
+CREATE TRIGGER IF NOT EXISTS barrelworks_recipe_input_update BEFORE UPDATE OF inventory_id ON vineyard_recipe_items WHEN NOT EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=NEW.inventory_id AND category IN ('Zutaten','Produkte')) BEGIN SELECT RAISE(ABORT,'Ungültige Rezeptzutat.'); END;
