@@ -59,11 +59,11 @@ function isFamilyHead(){
 }
 function can(p){return isFamilyHead()||!!role?.permissions?.[p]}
 function canManageCatalog(){
- const allowed=new Set(["familienoberhaupt","familienvogt","familienrat","geschaeftsfuehrer","geschaftsfuehrer","master"]);
+ const allowed=new Set(["familienoberhaupt","council","council","leadership","geschaftsfuehrer","master"]);
  return isFamilyHead()||[role?.key,role?.label,profile?.role_key].some(value=>allowed.has(normalizedRole(value)));
 }
 function canManageRecipes(){
- const allowed=new Set(["familienoberhaupt","familienvogt","master"]);
+ const allowed=new Set(["familienoberhaupt","council","master"]);
  return isFamilyHead()||[role?.key,role?.label,profile?.role_key].some(value=>allowed.has(normalizedRole(value)));
 }
 function badge(s){const good=["Bezahlt","OK","Bestellung abgeschlossen"].includes(s);const warn=["Niedrig","Offen","Eingegangen","In Bearbeitung","Abhol-/Versandbereit"].includes(s);return '<span class="badge '+(good?"good":warn?"warn":"bad")+'">'+esc(s)+"</span>"}
@@ -401,7 +401,7 @@ async function commissions(){
  asArray(payouts).forEach(x=>paid[x.employee_id]=(paid[x.employee_id]||0)+Number(x.amount||0));
  const rows=employees.filter(x=>rankMap[x.role_key]).map(x=>({...x,rank:rankMap[x.role_key],roleLabel:labelMap[x.role_key]||x.role_key,accrued:accrued[x.user_id]||0,paid:paid[x.user_id]||0,due:Math.max((accrued[x.user_id]||0)-(paid[x.user_id]||0),0)})).sort((a,b)=>b.rank-a.rank||a.display_name.localeCompare(b.display_name,"de"));
  const total=rows.reduce((s,x)=>s+x.due,0);
- const canPay=profile?.role_key==="master"||profile?.role_key==="familienvogt";
+ const canPay=profile?.role_key==="master"||profile?.role_key==="council";
  return intro("PROVISION","Provisionsabrechnung","Alle aktiven Mitarbeiter werden nach Rang sortiert angezeigt. Offene Provisionen können ausschließlich vom Familienoberhaupt oder Familienvogt ausgezahlt werden.",null,null)+
  '<div class="stats">'+stat("💰","OFFENE PROVISION",money(total))+stat("👥","MITARBEITER",rows.length)+stat("✓","AUSZAHLUNG","FAMILIENVOGT / OBERHAUPT")+stat("↻","SYSTEM","AUTOMATISCH")+'</div>'+
  '<div class="panel"><div class="tablewrap"><table><thead><tr><th>RANG</th><th>MITARBEITER</th><th>PROVISION ERHALTEN</th><th>OFFEN</th><th>AKTION</th></tr></thead><tbody>'+
@@ -1268,14 +1268,14 @@ async function employeeModal(id){
  const employee=profileResult.data,roles=rolesResult.data||[];
  if(id&&!employee)throw Error("Mitarbeiter wurde nicht gefunden.");
  if(!roles.length)throw Error("Keine Mitarbeiterrollen konnten geladen werden.");
- const options=roles.filter(r=>role?.key==="master"?(r.key!=="admin"):Number(r.rank_order||0)<Number(role?.rank_order||0))
+ const options=roles.filter(r=>role?.key==="master"?(r.key!=="master"&&r.key!=="admin"):Number(r.rank_order||0)<Number(role?.rank_order||0))
   .map(r=>({value:r.key,label:r.label}));
  if(!options.length)throw Error("Deine Rolle darf keine Mitarbeiterrollen vergeben.");
  modal(id?"Mitarbeiter bearbeiten":"Mitarbeiter hinzufügen",
   field("Vorname (Ingame)","first_name","text",employee?.first_name||"",true)+
   field("Nachname (Ingame)","last_name","text",employee?.last_name||"",true)+
   field("E-Mail-Adresse","email","email",employee?.email||"",true)+
-  selectField("Rolle","role_key",options,employee?.role_key||"mitarbeiter")+
+  selectField("Rolle","role_key",options,employee?.role_key||"barrelworker")+
   '<label>Passwort'+
   '<input name="password" type="password" autocomplete="new-password" minlength="8" '+(id?'':'required')+' placeholder="'+(id?'Leer lassen, wenn das Passwort unverändert bleiben soll.':'Mindestens 8 Zeichen')+'">'+
   '</label>',
