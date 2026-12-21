@@ -1,6 +1,9 @@
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createD1} from './d1.mjs';
+import {createHttpApi} from './http-api.mjs';
+// Disabled by default: operator must explicitly enable API after local and CI checks.
+const api=process.env.BARRELWORKS_ENABLE_API==='1'?createHttpApi(createD1(),{origin:process.env.BARRELWORKS_ORIGIN}):null;
 // This staging server deliberately does not serve the legacy Supabase frontend.
 // No business data changes are allowed until migrations and API tests pass.
 const server=createServer(async(req,res)=>{
@@ -9,6 +12,7 @@ const server=createServer(async(req,res)=>{
  res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'");
  res.setHeader('Content-Type','application/json; charset=utf-8');
  const send=(status,body)=>{res.statusCode=status;res.end(JSON.stringify(body));};
+ if(api&&await api(req,res))return;
  if(req.method!=='GET')return send(405,{error:'Method not allowed'});
  const path=new URL(req.url,'http://localhost').pathname.replace(/\/+$/,'')||'/';
  if(path==='/healthz')return send(200,{status:'ok',mode:'migration-staging'});
@@ -19,6 +23,15 @@ const server=createServer(async(req,res)=>{
    console.log('D1 readiness: reachable');
    return send(200,{database:'reachable',application:'not-released'});
   }catch{console.log('D1 readiness: not-ready');return send(503,{database:'not-ready',application:'not-released'});}
+ }
+ // Allow only named static assets. Preview remains the default; no legacy application is served.
+ if(api&&['/bestellung.html','/bestellstatus.html','/barrelworks-client.js','/assets/donnerfaust-saloon-logo.svg'].includes(path)){
+  try{
+   const body=await readFile(new URL('..'+path,import.meta.url));
+   res.setHeader('Content-Type',path.endsWith('.html')?'text/html; charset=utf-8':path.endsWith('.js')?'application/javascript; charset=utf-8':'image/svg+xml');
+   res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+   res.setHeader('Referrer-Policy','no-referrer');res.statusCode=200;return res.end(body);
+  }catch{return send(503,{error:'Seite nicht verfügbar'});}
  }
  if(path==='/'||path==='/index.html'||path==='/style.css'){
   try{
