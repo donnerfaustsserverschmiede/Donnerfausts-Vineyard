@@ -1,0 +1,397 @@
+[
+  {
+    "table_name": "vineyard_audit_log",
+    "constraint_name": "vineyard_audit_log_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_cashbook",
+    "constraint_name": "vineyard_cashbook_amount_check",
+    "definition": "CHECK ((amount > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_cashbook",
+    "constraint_name": "vineyard_cashbook_kind_check",
+    "definition": "CHECK ((kind = ANY (ARRAY['in'::text, 'out'::text])))"
+  },
+  {
+    "table_name": "vineyard_cashbook",
+    "constraint_name": "vineyard_cashbook_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_commission_payouts",
+    "constraint_name": "vineyard_commission_payouts_amount_check",
+    "definition": "CHECK ((amount > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_commission_payouts",
+    "constraint_name": "vineyard_commission_payouts_employee_id_fkey",
+    "definition": "FOREIGN KEY (employee_id) REFERENCES vineyard_profiles(user_id) ON DELETE RESTRICT"
+  },
+  {
+    "table_name": "vineyard_commission_payouts",
+    "constraint_name": "vineyard_commission_payouts_paid_by_fkey",
+    "definition": "FOREIGN KEY (paid_by) REFERENCES vineyard_profiles(user_id) ON DELETE RESTRICT"
+  },
+  {
+    "table_name": "vineyard_commission_payouts",
+    "constraint_name": "vineyard_commission_payouts_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_customers",
+    "constraint_name": "vineyard_customers_discount_percent_check",
+    "definition": "CHECK (((discount_percent >= (0)::numeric) AND (discount_percent <= (100)::numeric)))"
+  },
+  {
+    "table_name": "vineyard_customers",
+    "constraint_name": "vineyard_customers_name_key",
+    "definition": "UNIQUE (name)"
+  },
+  {
+    "table_name": "vineyard_customers",
+    "constraint_name": "vineyard_customers_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_employee_credentials",
+    "constraint_name": "vineyard_employee_credentials_employee_id_fkey",
+    "definition": "FOREIGN KEY (employee_id) REFERENCES vineyard_profiles(user_id) ON DELETE CASCADE"
+  },
+  {
+    "table_name": "vineyard_employee_credentials",
+    "constraint_name": "vineyard_employee_credentials_pkey",
+    "definition": "PRIMARY KEY (employee_id)"
+  },
+  {
+    "table_name": "vineyard_employee_sessions",
+    "constraint_name": "vineyard_employee_sessions_employee_id_fkey",
+    "definition": "FOREIGN KEY (employee_id) REFERENCES vineyard_profiles(user_id) ON DELETE CASCADE"
+  },
+  {
+    "table_name": "vineyard_employee_sessions",
+    "constraint_name": "vineyard_employee_sessions_pkey",
+    "definition": "PRIMARY KEY (token_hash)"
+  },
+  {
+    "table_name": "vineyard_family_entries",
+    "constraint_name": "vineyard_family_entries_amount_check",
+    "definition": "CHECK ((amount > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_family_entries",
+    "constraint_name": "vineyard_family_entries_company_key_check",
+    "definition": "CHECK ((company_key = ANY (ARRAY['saloon'::text, 'kebab'::text, 'family'::text])))"
+  },
+  {
+    "table_name": "vineyard_family_entries",
+    "constraint_name": "vineyard_family_entries_created_by_fkey",
+    "definition": "FOREIGN KEY (created_by) REFERENCES vineyard_profiles(user_id)"
+  },
+  {
+    "table_name": "vineyard_family_entries",
+    "constraint_name": "vineyard_family_entries_destination_account_check",
+    "definition": "CHECK ((destination_account = ANY (ARRAY['Familienkonto'::text, 'Unternehmenskonto'::text])))"
+  },
+  {
+    "table_name": "vineyard_family_entries",
+    "constraint_name": "vineyard_family_entries_entry_type_check",
+    "definition": "CHECK ((entry_type = ANY (ARRAY['deposit'::text, 'withdrawal'::text])))"
+  },
+  {
+    "table_name": "vineyard_family_entries",
+    "constraint_name": "vineyard_family_entries_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_family_settings",
+    "constraint_name": "vineyard_family_settings_company_key_check",
+    "definition": "CHECK ((company_key = ANY (ARRAY['saloon'::text, 'kebab'::text])))"
+  },
+  {
+    "table_name": "vineyard_family_settings",
+    "constraint_name": "vineyard_family_settings_contribution_percent_check",
+    "definition": "CHECK (((contribution_percent >= (0)::numeric) AND (contribution_percent <= (100)::numeric)))"
+  },
+  {
+    "table_name": "vineyard_family_settings",
+    "constraint_name": "vineyard_family_settings_pkey",
+    "definition": "PRIMARY KEY (company_key)"
+  },
+  {
+    "table_name": "vineyard_family_settings",
+    "constraint_name": "vineyard_family_settings_reported_balance_check",
+    "definition": "CHECK ((reported_balance >= (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_family_settings",
+    "constraint_name": "vineyard_family_settings_reported_by_fkey",
+    "definition": "FOREIGN KEY (reported_by) REFERENCES vineyard_profiles(user_id)"
+  },
+  {
+    "table_name": "vineyard_inventory",
+    "constraint_name": "vineyard_inventory_category_check",
+    "definition": "CHECK ((category = ANY (ARRAY['Zutaten'::text, 'Produkte'::text])))"
+  },
+  {
+    "table_name": "vineyard_inventory",
+    "constraint_name": "vineyard_inventory_owner_customer_id_fkey",
+    "definition": "FOREIGN KEY (owner_customer_id) REFERENCES vineyard_customers(id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_inventory",
+    "constraint_name": "vineyard_inventory_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_inventory_movements",
+    "constraint_name": "vineyard_inventory_movements_inventory_id_fkey",
+    "definition": "FOREIGN KEY (inventory_id) REFERENCES vineyard_inventory(id) ON DELETE CASCADE"
+  },
+  {
+    "table_name": "vineyard_inventory_movements",
+    "constraint_name": "vineyard_inventory_movements_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_invoice_items",
+    "constraint_name": "vineyard_invoice_items_inventory_id_fkey",
+    "definition": "FOREIGN KEY (inventory_id) REFERENCES vineyard_inventory(id)"
+  },
+  {
+    "table_name": "vineyard_invoice_items",
+    "constraint_name": "vineyard_invoice_items_invoice_id_fkey",
+    "definition": "FOREIGN KEY (invoice_id) REFERENCES vineyard_invoices(id) ON DELETE CASCADE"
+  },
+  {
+    "table_name": "vineyard_invoice_items",
+    "constraint_name": "vineyard_invoice_items_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_invoice_items",
+    "constraint_name": "vineyard_invoice_items_quantity_check",
+    "definition": "CHECK ((quantity > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_invoice_items",
+    "constraint_name": "vineyard_invoice_items_unit_price_check",
+    "definition": "CHECK ((unit_price >= (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_invoices",
+    "constraint_name": "vineyard_invoices_customer_id_fkey",
+    "definition": "FOREIGN KEY (customer_id) REFERENCES vineyard_customers(id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_invoices",
+    "constraint_name": "vineyard_invoices_employee_id_fkey",
+    "definition": "FOREIGN KEY (employee_id) REFERENCES vineyard_profiles(user_id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_invoices",
+    "constraint_name": "vineyard_invoices_invoice_number_key",
+    "definition": "UNIQUE (invoice_number)"
+  },
+  {
+    "table_name": "vineyard_invoices",
+    "constraint_name": "vineyard_invoices_invoice_type_check",
+    "definition": "CHECK ((invoice_type = ANY (ARRAY['Verkauf'::text, 'Einkauf'::text])))"
+  },
+  {
+    "table_name": "vineyard_invoices",
+    "constraint_name": "vineyard_invoices_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_invoices",
+    "constraint_name": "vineyard_invoices_share_token_key",
+    "definition": "UNIQUE (share_token)"
+  },
+  {
+    "table_name": "vineyard_invoices",
+    "constraint_name": "vineyard_invoices_status_check",
+    "definition": "CHECK ((status = ANY (ARRAY['Offen'::text, 'Bezahlt'::text, 'Storniert'::text])))"
+  },
+  {
+    "table_name": "vineyard_order_items",
+    "constraint_name": "vineyard_order_items_inventory_id_fkey",
+    "definition": "FOREIGN KEY (inventory_id) REFERENCES vineyard_inventory(id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_order_items",
+    "constraint_name": "vineyard_order_items_order_id_fkey",
+    "definition": "FOREIGN KEY (order_id) REFERENCES vineyard_orders(id) ON DELETE CASCADE"
+  },
+  {
+    "table_name": "vineyard_order_items",
+    "constraint_name": "vineyard_order_items_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_order_items",
+    "constraint_name": "vineyard_order_items_quantity_check",
+    "definition": "CHECK ((quantity > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_order_items",
+    "constraint_name": "vineyard_order_items_unit_price_check",
+    "definition": "CHECK ((unit_price >= (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_commission_amount_check",
+    "definition": "CHECK ((commission_amount >= (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_commission_rate_check",
+    "definition": "CHECK ((commission_rate >= (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_completed_by_fkey",
+    "definition": "FOREIGN KEY (completed_by) REFERENCES vineyard_profiles(user_id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_customer_id_fkey",
+    "definition": "FOREIGN KEY (customer_id) REFERENCES vineyard_customers(id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_customer_token_key",
+    "definition": "UNIQUE (customer_token)"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_employee_id_fkey",
+    "definition": "FOREIGN KEY (employee_id) REFERENCES vineyard_profiles(user_id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_order_number_key",
+    "definition": "UNIQUE (order_number)"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_status_check",
+    "definition": "CHECK ((status = ANY (ARRAY['Eingegangen'::text, 'In Bearbeitung'::text, 'Abhol-/Versandbereit'::text, 'Bestellung abgeschlossen'::text, 'Lieferung abgeschlossen'::text, 'Storniert'::text])))"
+  },
+  {
+    "table_name": "vineyard_orders",
+    "constraint_name": "vineyard_orders_total_check",
+    "definition": "CHECK ((total >= (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_profiles",
+    "constraint_name": "vineyard_profiles_pkey",
+    "definition": "PRIMARY KEY (user_id)"
+  },
+  {
+    "table_name": "vineyard_profiles",
+    "constraint_name": "vineyard_profiles_role_key_fkey",
+    "definition": "FOREIGN KEY (role_key) REFERENCES vineyard_roles(key)"
+  },
+  {
+    "table_name": "vineyard_recipe_items",
+    "constraint_name": "vineyard_recipe_items_inventory_id_fkey",
+    "definition": "FOREIGN KEY (inventory_id) REFERENCES vineyard_inventory(id) ON DELETE RESTRICT"
+  },
+  {
+    "table_name": "vineyard_recipe_items",
+    "constraint_name": "vineyard_recipe_items_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_recipe_items",
+    "constraint_name": "vineyard_recipe_items_quantity_check",
+    "definition": "CHECK ((quantity > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_recipe_items",
+    "constraint_name": "vineyard_recipe_items_recipe_id_fkey",
+    "definition": "FOREIGN KEY (recipe_id) REFERENCES vineyard_recipes(id) ON DELETE CASCADE"
+  },
+  {
+    "table_name": "vineyard_recipe_items",
+    "constraint_name": "vineyard_recipe_items_recipe_id_inventory_id_key",
+    "definition": "UNIQUE (recipe_id, inventory_id)"
+  },
+  {
+    "table_name": "vineyard_recipes",
+    "constraint_name": "vineyard_recipes_created_by_fkey",
+    "definition": "FOREIGN KEY (created_by) REFERENCES auth.users(id)"
+  },
+  {
+    "table_name": "vineyard_recipes",
+    "constraint_name": "vineyard_recipes_name_check",
+    "definition": "CHECK ((length(TRIM(BOTH FROM name)) > 0))"
+  },
+  {
+    "table_name": "vineyard_recipes",
+    "constraint_name": "vineyard_recipes_output_inventory_id_fkey",
+    "definition": "FOREIGN KEY (output_inventory_id) REFERENCES vineyard_inventory(id) ON DELETE RESTRICT"
+  },
+  {
+    "table_name": "vineyard_recipes",
+    "constraint_name": "vineyard_recipes_output_quantity_check",
+    "definition": "CHECK ((output_quantity > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_recipes",
+    "constraint_name": "vineyard_recipes_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_recipes",
+    "constraint_name": "vineyard_recipes_updated_by_fkey",
+    "definition": "FOREIGN KEY (updated_by) REFERENCES auth.users(id)"
+  },
+  {
+    "table_name": "vineyard_roles",
+    "constraint_name": "vineyard_roles_pkey",
+    "definition": "PRIMARY KEY (key)"
+  },
+  {
+    "table_name": "vineyard_trades",
+    "constraint_name": "vineyard_trades_created_by_fkey",
+    "definition": "FOREIGN KEY (created_by) REFERENCES auth.users(id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_trades",
+    "constraint_name": "vineyard_trades_customer_id_fkey",
+    "definition": "FOREIGN KEY (customer_id) REFERENCES vineyard_customers(id) ON DELETE SET NULL"
+  },
+  {
+    "table_name": "vineyard_trades",
+    "constraint_name": "vineyard_trades_pkey",
+    "definition": "PRIMARY KEY (id)"
+  },
+  {
+    "table_name": "vineyard_trades",
+    "constraint_name": "vineyard_trades_quantity_check",
+    "definition": "CHECK ((quantity > (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_trades",
+    "constraint_name": "vineyard_trades_total_check",
+    "definition": "CHECK ((total >= (0)::numeric))"
+  },
+  {
+    "table_name": "vineyard_trades",
+    "constraint_name": "vineyard_trades_trade_type_check",
+    "definition": "CHECK ((trade_type = ANY (ARRAY['Einkauf'::text, 'Verkauf'::text])))"
+  },
+  {
+    "table_name": "vineyard_trades",
+    "constraint_name": "vineyard_trades_unit_price_check",
+    "definition": "CHECK ((unit_price >= (0)::numeric))"
+  }
+]
