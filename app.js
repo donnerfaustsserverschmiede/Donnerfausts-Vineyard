@@ -101,12 +101,12 @@ function setCurrentEmployee(employee){
  currentEmployeeId=employee.user_id;sessionStorage.setItem("vineyard_employee_id",currentEmployeeId);
 }
 function shell(content){
- const nav=NAV.filter(n=>n[0]==="family"?can("family_access"):can(n[3])||role?.key==="admin").map(n=>`<button type="button" class="nav ${page===n[0]?"active":""}" data-page="${n[0]}"><i>${n[1]}</i>${n[2]}</button>`+(n[0]==="family"?`<button type="button" class="nav ${page==="familyInventory"?"active":""}" data-page="familyInventory" style="padding-left:32px"><i>↳</i>Familienlager</button><button type="button" class="nav ${page==="familyTrade"?"active":""}" data-page="familyTrade" style="padding-left:32px"><i>↳</i>Ein- und Verkauf</button><button type="button" class="nav ${page==="familyCash"?"active":""}" data-page="familyCash" style="padding-left:32px"><i>↳</i>Schwarzgeldkasse</button>`:"")).join("");
+ const nav=NAV.filter(n=>n[0]==="family"?can("family_access"):can(n[3])||role?.key==="admin").map(n=>`<button type="button" class="nav ${page===n[0]?"active":""}" data-page="${n[0]}"><i>${n[1]}</i>${n[2]}</button>`+(n[0]==="family"?`<button type="button" class="nav ${page==="familyInventory"?"active":""}" data-page="familyInventory" style="padding-left:32px"><i>↳</i>Familienlager</button><button type="button" class="nav ${page==="familyTrade"?"active":""}" data-page="familyTrade" style="padding-left:32px"><i>↳</i>Ein- und Verkauf</button><button type="button" class="nav ${page==="familyCash"?"active":""}" data-page="familyCash" style="padding-left:32px"><i>↳</i>Schwarzgeldkasse</button><button type="button" class="nav ${page==="familyRoutes"?"active":""}" data-page="familyRoutes" style="padding-left:32px"><i>↳</i>Routenverwaltung</button><button type="button" class="nav ${page==="familyTasks"?"active":""}" data-page="familyTasks" style="padding-left:32px"><i>↳</i>Auftragsverwaltung</button>`:"")).join("");
  document.body.innerHTML=`<div class="nav-overlay" id="navOverlay"></div><aside class="sidebar" id="sidebar"><div class="brand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><div><b>Donnerfaust Barrelworks</b><small>Interne Verwaltung</small></div></div><nav>${nav}</nav><div class="sidefoot"><span class="online"></span>${esc(profile.display_name)} · ${esc(role.label)}<br><button id="switchEmployee" class="mini" style="margin-top:9px">Mitarbeiter wechseln</button></div></aside><main class="main"><header class="top"><div class="topTitle"><button class="hamb" id="hamb" type="button" aria-label="Menü öffnen" aria-expanded="false">☰</button><img class="topbrandlogo" src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"><div><span class="crumb">DONNERFAUST BARRELWORKS</span><h2>${esc(pageTitle())}</h2></div></div><div class="topright"><span class="online"></span><b>${esc(profile.display_name)}</b><span class="avatar">${esc(initials(profile.display_name))}</span></div></header><section class="content">${content}</section></main><div id="modalroot"></div>`;
  const switchEmployee=$("#switchEmployee");
  if(switchEmployee) switchEmployee.addEventListener("click",async e=>{e.preventDefault();const oldProfile=profile;if(oldProfile?.user_id)await auditLog("Mitarbeiter abgemeldet","session",oldProfile.user_id,{display_name:oldProfile.display_name,reason:"Mitarbeiterwechsel"});stopPresence();const token=sessionStorage.getItem("vineyard_employee_session")||"";if(token){try{await barrelworksClient.rpc("vineyard_revoke_employee_session",{p_token:token})}catch(_){}}sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";profile=null;role=null;await selectEmployee(true)});
 }
-function pageTitle(){return ({family:"Familie",familyInventory:"Familienlager",familyTrade:"Ein- und Verkauf",familyCash:"Schwarzgeldkasse",dashboard:"Übersicht",customers:"Kunden",invoices:"Rechnungen",orders:"Bestellungen",inventory:"Lagerübersicht",purchase:"Einkauf",sales:"Verkauf",cash:"Kasse",employees:"Mitarbeiter",appointments:"Termine",commission:"Provision",manual:"Betriebsanleitung"})[page]||"Übersicht"}
+function pageTitle(){return ({family:"Familie",familyInventory:"Familienlager",familyTrade:"Ein- und Verkauf",familyCash:"Schwarzgeldkasse",familyRoutes:"Routenverwaltung",familyTasks:"Auftragsverwaltung",dashboard:"Übersicht",customers:"Kunden",invoices:"Rechnungen",orders:"Bestellungen",inventory:"Lagerübersicht",purchase:"Einkauf",sales:"Verkauf",cash:"Kasse",employees:"Mitarbeiter",appointments:"Termine",commission:"Provision",manual:"Betriebsanleitung"})[page]||"Übersicht"}
 function initials(n){return String(n||"DF").split(" ").map(x=>x[0]).join("").slice(0,2).toUpperCase()}
 function stat(icon,label,value){return '<div class="stat"><span class="icon">'+icon+'</span><div><small>'+label+"</small><b>"+value+"</b></div></div>"}
 function intro(k,h,p,action,label){return '<div class="intro"><div><div class="eyebrow">'+k+"</div><h1>"+h+"</h1><p>"+p+"</p></div>"+(action?'<button type="button" class="btn gold" data-action="'+action+'">'+label+"</button>":"")+"</div>"}
@@ -552,12 +552,69 @@ function bindFamilyCash(){
   }catch(err){message.textContent=err.message||"Buchung fehlgeschlagen.";button.disabled=false;}
  };
 }
+let gameDirectoryItems=[];
+const gameActionLabels={create:"Angelegt",edit:"Bearbeitet",delete:"Gelöscht",add_character:"Charakter hinzugefügt",remove_character:"Charakter entfernt",submit:"Zur Prüfung gemeldet",approve:"Freigegeben",reopen:"Zurückgegeben",cancel:"Storniert"};
+function gameEvents(data){
+ const rows=asArray(data.history).map(x=>'<tr><td>'+cashDate(x.created_at)+'</td><td>'+esc(gameActionLabels[x.action]||x.action)+'</td><td>'+esc(x.actor_name||"—")+'</td><td>'+esc(x.entity_id)+'</td></tr>').join("");
+ return '<div class="panel"><div class="panelhead"><b>Letzte 100 Änderungen</b></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>AKTION</th><th>PERSON</th><th>REFERENZ</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">Keine Änderungen.</td></tr>')+'</tbody></table></div></div>';
+}
+const gameButton=(action,id,label,character="")=>'<button class="mini" data-game-action="'+esc(action)+'" data-game-id="'+esc(id)+'" data-game-character="'+esc(character)+'">'+esc(label)+'</button>';
+function gameEditor(task){
+ return '<div class="panel" id="gameEditor" hidden><div class="panelhead"><b id="gameEditorTitle"></b></div><form id="gameDirectoryForm"><input type="hidden" name="action"><input type="hidden" name="item_id"><label id="gdTitle">Name<input name="title" maxlength="100"></label>'+(task?'<label id="gdDescription">Beschreibung<input name="description" maxlength="1000"></label><label id="gdDue">Frist<input type="date" name="due"></label>':'<label id="gdType">Art der Spielroute<input name="route_type" maxlength="100"></label>')+'<label id="gdCharacter">RP-Charakter<input name="character" maxlength="120"></label><button class="btn gold" type="submit">Speichern</button> <button class="btn outline" type="button" id="gameCancel">Abbrechen</button><p id="gameMessage" role="status"></p></form></div>';
+}
+async function familyRoutes(){
+ if(!can("family_access"))return errorBox("Keine Berechtigung.");
+ const {data,error}=await barrelworksClient.rpc("vineyard_family_game_routes_overview");
+ if(error)return errorBox(error.message);
+ gameDirectoryItems=asArray(data.routes);
+ const covenant=asArray(data.covenant),characters=asArray(data.characters);
+ const rows=gameDirectoryItems.map(x=>{
+  const assigned=characters.filter(y=>y.route_id===x.id);
+  const roster=assigned.map(y=>'<div>'+esc(y.character_name)+(data.can_manage?' '+gameButton("remove_character",x.id,"Entfernen",y.character_name):"")+'</div>').join("");
+  return '<tr><td><b>'+esc(x.title)+'</b></td><td>'+esc(x.route_type||"—")+'</td><td>'+esc(covenant.join(", ")||"Keine")+'</td><td>'+ (roster||"—")+'</td><td>'+(data.can_manage?gameButton("edit",x.id,"Bearbeiten")+" "+gameButton("add_character",x.id,"Charakter hinzufügen")+" "+gameButton("delete",x.id,"Löschen"):"—")+'</td></tr>';
+ }).join("");
+ return intro("FAMILIE","Routenverwaltung","Verzeichnis fiktiver Spielrouten und Charaktere.",null,null)+(data.can_manage?'<div class="actions">'+gameButton("create","","+ Route anlegen")+'</div>':"")+gameEditor(false)+'<div class="panel"><div class="panelhead"><b>Spielrouten</b></div><p class="muted">Aktive Covenant-Mitglieder werden automatisch angezeigt.</p><div class="tablewrap"><table><thead><tr><th>NAME</th><th>ART</th><th>COVENANT</th><th>WEITERE CHARAKTERE</th><th>AKTION</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">Keine Spielrouten vorhanden.</td></tr>')+'</tbody></table></div></div>'+gameEvents(data);
+}
+async function familyTasks(){
+ if(!can("family_access"))return errorBox("Keine Berechtigung.");
+ const {data,error}=await barrelworksClient.rpc("vineyard_family_game_tasks_overview");
+ if(error)return errorBox(error.message);
+ gameDirectoryItems=asArray(data.tasks);
+ const rows=gameDirectoryItems.map(x=>{
+  let actions="";
+  if(x.status==="Offen"){actions+=gameButton("submit",x.id,"Zur Prüfung melden");if(data.can_manage)actions+=" "+gameButton("edit",x.id,"Bearbeiten")+" "+gameButton("cancel",x.id,"Stornieren");}
+  if(x.status==="Zur Prüfung"&&data.can_review)actions+=gameButton("approve",x.id,"Freigeben")+" "+gameButton("reopen",x.id,"Zurückgeben");
+  return '<tr><td><b>'+esc(x.title)+'</b></td><td>'+esc(x.description||"—")+'</td><td>'+esc(x.character_name||"—")+'</td><td>'+esc(x.due_date||"—")+'</td><td>'+esc(x.status)+'</td><td>'+(actions||"—")+'</td></tr>';
+ }).join("");
+ return intro("FAMILIE","Auftragsverwaltung","Allgemeine fiktive RP-Aufgaben mit Freigabe und Statusverlauf.",null,null)+(data.can_manage?'<div class="actions">'+gameButton("create","","+ Auftrag anlegen")+'</div>':"")+gameEditor(true)+'<div class="panel"><div class="panelhead"><b>Aufträge</b></div><div class="tablewrap"><table><thead><tr><th>AUFTRAG</th><th>BESCHREIBUNG</th><th>CHARAKTER</th><th>FRIST</th><th>STATUS</th><th>AKTION</th></tr></thead><tbody>'+(rows||'<tr><td colspan="6">Keine Aufträge vorhanden.</td></tr>')+'</tbody></table></div></div>'+gameEvents(data);
+}
+function bindGameDirectory(){
+ const form=$("#gameDirectoryForm"),editor=$("#gameEditor");if(!form||!editor)return;
+ const task=page==="familyTasks",rpc=task?"vineyard_family_game_tasks_manage":"vineyard_family_game_routes_manage",message=$("#gameMessage");
+ async function save(p,button){
+  if(button.disabled)return;button.disabled=true;
+  try{const r=await barrelworksClient.rpc(rpc,p);if(r.error)throw r.error;if(!r.data?.id)throw Error("Änderung nicht bestätigt.");await render();}
+  catch(e){alert(e.message||"Änderung fehlgeschlagen.");button.disabled=false;}
+ }
+ document.querySelectorAll("[data-game-action]").forEach(b=>b.onclick=()=>{
+  const action=b.dataset.gameAction,id=b.dataset.gameId,item=gameDirectoryItems.find(x=>x.id===id);
+  if(["create","edit","add_character"].includes(action)){
+   form.reset();message.textContent="";editor.hidden=false;form.elements.action.value=action;form.elements.item_id.value=id;
+   const meta=action!=="add_character";
+   for(const [label,field,show,required] of [["gdTitle","title",meta,meta],["gdType","route_type",meta&&!task,false],["gdDescription","description",meta&&task,false],["gdDue","due",meta&&task,false],["gdCharacter","character",task||!meta,!meta]]){
+    const l=$("#"+label),f=form.elements[field];if(!l||!f)continue;l.hidden=!show;f.disabled=!show;f.required=required;
+   }
+   form.elements.title.value=item?.title||"";form.elements.character.value=task?item?.character_name||"":"";
+   if(task){form.elements.description.value=item?.description||"";form.elements.due.value=item?.due_date||"";}else form.elements.route_type.value=item?.route_type||"";
+   $("#gameEditorTitle").textContent=action==="create"?"Neu anlegen":action==="edit"?"Bearbeiten":"Charakter hinzufügen";editor.scrollIntoView({block:"nearest"});
+  }else if(confirm((gameActionLabels[action]||action)+" – bestätigen?"))save({p_action:action,p_id:id,p_character:b.dataset.gameCharacter},b);
+ });
+ $("#gameCancel").onclick=()=>editor.hidden=true;
+ form.onsubmit=e=>{e.preventDefault();if(!form.reportValidity())return;save({p_action:form.elements.action.value,p_id:form.elements.item_id.value,p_title:form.elements.title.value,p_type:form.elements.route_type?.value||"",p_description:form.elements.description?.value||"",p_character:form.elements.character.value,p_due:form.elements.due?.value||""},form.querySelector('button[type="submit"]'));};
+}
 async function family(){
  if(!can("family_access"))return errorBox("Keine Berechtigung.");
- const gameRoutes=await barrelworksClient.rpc("vineyard_family_game_routes_list");
- const gameRouteRows=asArray(gameRoutes.data).map(x=>'<tr><td>'+esc(x.title||"")+'</td><td>'+esc(x.route_type||"—")+'</td></tr>').join("");
- const gameRoutePanel='<div class="panel"><div class="panelhead"><b>RP-Spielrouten</b></div>'+(gameRoutes.error?errorBox(gameRoutes.error.message):'<div class="tablewrap"><table><thead><tr><th>ROUTENNAME</th><th>ROUTENTYP</th></tr></thead><tbody>'+(gameRouteRows||'<tr><td colspan="2">Keine Spielrouten vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
- return intro("FAMILIENVERWALTUNG","Familie","Wähle einen Bereich im Menü.",null,null)+gameRoutePanel;
+ return intro("FAMILIENVERWALTUNG","Familie","Wähle einen Bereich im Menü.",null,null);
 }
 
 async function cash(){
@@ -645,9 +702,9 @@ function manualGuide(){
 function errorBox(t){return '<div class="panel"><b>Fehler</b><p class="muted">'+esc(t)+"</p></div>"}
 
 async function render(){
- if((page==="family"||page==="familyInventory"||page==="familyTrade"||page==="familyCash")&&!can("family_access"))page="dashboard";
+ if((page==="family"||page==="familyInventory"||page==="familyTrade"||page==="familyCash"||page==="familyRoutes"||page==="familyTasks")&&!can("family_access"))page="dashboard";
  if(page==="recipes"||page==="production")page="dashboard";
- let content=page==="dashboard"?await dashboard():page==="invoices"?await invoices():page==="orders"?await orders():page==="customers"?await customers():page==="inventory"?await inventory():page==="recipes"?await recipes():page==="production"?await production():page==="purchase"?await trades("Einkauf"):page==="sales"?await trades("Verkauf"):page==="trades"?await trades("all"):page==="cash"?await cash():page==="family"?await family():page==="familyInventory"?await familyInventory():page==="familyTrade"?await familyTrade():page==="familyCash"?await familyCash():page==="employees"?await employees():page==="appointments"?await appointments():page==="commission"?await commissions():page==="manual"?manualGuide():await dashboard();
+ let content=page==="dashboard"?await dashboard():page==="invoices"?await invoices():page==="orders"?await orders():page==="customers"?await customers():page==="inventory"?await inventory():page==="recipes"?await recipes():page==="production"?await production():page==="purchase"?await trades("Einkauf"):page==="sales"?await trades("Verkauf"):page==="trades"?await trades("all"):page==="cash"?await cash():page==="family"?await family():page==="familyInventory"?await familyInventory():page==="familyTrade"?await familyTrade():page==="familyCash"?await familyCash():page==="familyRoutes"?await familyRoutes():page==="familyTasks"?await familyTasks():page==="employees"?await employees():page==="appointments"?await appointments():page==="commission"?await commissions():page==="manual"?manualGuide():await dashboard();
  shell(content);bind();
  startInventoryRealtime();
  if(page==="orders")startOrderRealtime();else stopOrderRealtime();
@@ -712,6 +769,7 @@ async function toggleAvailability(id,current){
 function bind(){
  bindFamilyTrade();
  bindFamilyInventory();
+ bindGameDirectory();
  bindFamilyCash();
  bindCashReport();
  const manualSearch=$("#manualSearch");
