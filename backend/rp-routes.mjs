@@ -6,6 +6,8 @@ export async function initializeRpRoutes(db){
  if(!columns.some(column=>column.name==="route_type"))await db.query("ALTER TABLE barrelworks_rp_routes ADD COLUMN route_type TEXT NOT NULL DEFAULT ''");
  await db.query("CREATE TABLE IF NOT EXISTS barrelworks_rp_route_characters (route_id TEXT NOT NULL REFERENCES barrelworks_rp_routes(id) ON DELETE CASCADE, character_name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(character_name)) BETWEEN 1 AND 120), PRIMARY KEY(route_id,character_name))");
  await db.query("CREATE TABLE IF NOT EXISTS barrelworks_rp_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',character_name TEXT NOT NULL DEFAULT '',due_date TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'Offen' CHECK(status IN ('Offen','Zur Prüfung','Abgeschlossen','Storniert')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
+ const taskColumns=(await db.query("PRAGMA table_info(barrelworks_rp_tasks)"))[0]?.results??[];
+ if(!taskColumns.some(column=>column.name==="task_type"))await db.query("ALTER TABLE barrelworks_rp_tasks ADD COLUMN task_type TEXT NOT NULL DEFAULT ''");
  await db.query("CREATE TABLE IF NOT EXISTS barrelworks_rp_events (id TEXT PRIMARY KEY,entity TEXT NOT NULL,entity_id TEXT NOT NULL,action TEXT NOT NULL,actor_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
 
 }
@@ -77,9 +79,11 @@ export function createGameTasks(db){
   const id=action==='create'?randomUUID():checkId(p.p_id),st=[roleGuard(a,permission)];
   if(action==='create'||action==='edit'){
    const title=clean(p.p_title,100,true),description=clean(p.p_description??'',1000),character=clean(p.p_character??'',120),due=clean(p.p_due??'',10);
+   const type=clean(p.p_task_type??'',40);
+   if(type&&!['Kopfgeldauftrag','Schutzgeldauftrag'].includes(type))throw Error('Ungültige Auftragsart.');
    if(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due))throw Error('Ungültiges Datum.');
-   if(action==='create')st.push(S("INSERT INTO barrelworks_rp_tasks(id,title,description,character_name,due_date) VALUES(?,?,?,?,?)",[id,title,description,character,due]));
-   else st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND status='Offen')",[id]),S("UPDATE barrelworks_rp_tasks SET title=?,description=?,character_name=?,due_date=? WHERE id=?",[title,description,character,due,id]));
+   if(action==='create')st.push(S("INSERT INTO barrelworks_rp_tasks(id,title,description,character_name,due_date,task_type) VALUES(?,?,?,?,?,?)",[id,title,description,character,due,type]));
+   else st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND status='Offen')",[id]),S("UPDATE barrelworks_rp_tasks SET title=?,description=?,character_name=?,due_date=?,task_type=? WHERE id=?",[title,description,character,due,type,id]));
   }else{
    const transitions={submit:['Offen','Zur Prüfung'],approve:['Zur Prüfung','Abgeschlossen'],reopen:['Zur Prüfung','Offen'],cancel:['Offen','Storniert']};
    const [before,after]=transitions[action];
