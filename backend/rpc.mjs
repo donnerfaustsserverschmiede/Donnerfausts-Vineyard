@@ -2,6 +2,8 @@ import {createAuth,hasPermission} from './auth.mjs';
 import {createOrders} from './orders.mjs';
 import {createRecipes} from './recipes.mjs';
 import {createOperations} from './operations.mjs';
+import {createTrades} from './trades.mjs';
+import {createInvoices} from './invoices.mjs';
 import {createFinance} from './finance.mjs';
 import {createReadApi} from './read-api.mjs';
 const rows=r=>r[0]?.results??[];
@@ -9,7 +11,7 @@ const rows=r=>r[0]?.results??[];
 // HTTP integration must add request size, origin and rate limiting before public exposure.
 export function createRpc(db){
  const auth=createAuth(db),orders=createOrders(db),recipes=createRecipes(db),ops=createOperations(db);
- const read=createReadApi(db,auth),finance=createFinance(db);
+ const read=createReadApi(db,auth),finance=createFinance(db),invoices=createInvoices(db),trades=createTrades(db);
  const publicHandlers=Object.freeze({
   vineyard_order_products:async()=>rows(await db.query("SELECT id,item_name,unit,sale_price,CASE WHEN owner_customer_id IS NULL THEN 0 ELSE 1 END AS owner_customer_id,is_branded FROM vineyard_inventory WHERE category='Produkte' AND is_available=1 AND sale_price>0 ORDER BY item_name")),
   vineyard_create_order_v2:p=>orders.create(p),
@@ -32,6 +34,13 @@ export function createRpc(db){
   vineyard_delete_recipe:(a,p)=>recipes.remove(a,p.p_recipe_id),
   vineyard_produce_recipe:(a,p)=>recipes.produce(a,p.p_recipe_id,p.p_batches),
   vineyard_manage_employee:(a,p)=>ops.employee(a,p),
+  vineyard_create_trade:(a,p)=>trades.save(a,{...p,p_trade_id:null}),
+  vineyard_update_trade:(a,p)=>trades.save(a,p),
+  vineyard_delete_trade:(a,p)=>trades.remove(a,p.p_trade_id),
+  vineyard_assign_trade_commission:(a,p)=>trades.assignCommission(a,p),
+  vineyard_create_delivery:(a,p)=>trades.delivery(a,p),
+  vineyard_save_invoice:(a,p)=>invoices.save(a,p),
+  vineyard_delete_invoice:(a,p)=>invoices.remove(a,p.p_invoice_id),
   vineyard_pay_commission:(a,p)=>finance.payCommission(a,p),
   vineyard_family_overview:a=>finance.overview(a),
   vineyard_family_set_percent:(a,p)=>finance.setPercent(a,p),
