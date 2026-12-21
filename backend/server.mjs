@@ -22,6 +22,8 @@ if(process.env.BARRELWORKS_ENABLE_API==='1'){
  for(const col of ['first_name','last_name','email'])if(!cols.some(c=>c.name===col))await db.query('ALTER TABLE vineyard_profiles ADD COLUMN '+col+' TEXT');
  await db.query("UPDATE vineyard_profiles SET email=lower(display_name),display_name=CASE WHEN role_key='master' THEN 'Donnerfaust' ELSE display_name END WHERE email IS NULL AND display_name LIKE '%@%'");
  await db.query("CREATE UNIQUE INDEX IF NOT EXISTS bw_email_unique ON vineyard_profiles(lower(email)) WHERE email IS NOT NULL");
+ const roles=JSON.parse(await readFile(new URL('./roles.json',import.meta.url),'utf8'));
+ await db.batch([...roles.map(r=>({sql:"INSERT INTO vineyard_roles(key,label,rank_order,permissions,description,icon) VALUES(?,?,?,?,?,?) ON CONFLICT(key) DO UPDATE SET label=excluded.label,rank_order=excluded.rank_order,permissions=excluded.permissions,description=excluded.description,icon=excluded.icon",params:[r.key,r.label,r.rank_order,JSON.stringify(r.permissions),r.description,r.icon]})),{sql:"UPDATE vineyard_profiles SET role_key=CASE WHEN role_key IN ('familienvogt','familienrat','admin') THEN 'council' WHEN role_key IN ('geschaeftsfuehrer','verwaltung') THEN 'leadership' WHEN role_key='vertrauensmitglied' THEN 'covenant' ELSE 'barrelworker' END WHERE role_key NOT IN ('master','council','leadership','covenant','barrelworker')",params:[]},{sql:"DELETE FROM vineyard_roles WHERE key NOT IN ('master','council','leadership','covenant','barrelworker')",params:[]}]);
  console.log('Barrelworks identity migration complete');
 }
 const api=process.env.BARRELWORKS_ENABLE_API==='1'?createHttpApi(stagingD1(),{origin:process.env.BARRELWORKS_ORIGIN}):null;
