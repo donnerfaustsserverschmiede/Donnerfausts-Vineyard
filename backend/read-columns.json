@@ -173,7 +173,9 @@
     "active",
     "phone",
     "created_at",
-    "must_change_password"
+    "must_change_password",
+    "first_name",
+    "last_name"
   ],
   "vineyard_trades": [
     "id",
