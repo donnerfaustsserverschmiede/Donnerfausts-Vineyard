@@ -57,7 +57,7 @@ function isFamilyHead(){
  const values=[role?.key,role?.label,profile?.role_key].map(normalizedRole);
  return values.some(value=>["master","familienoberhaupt","familyhead","familyowner","inhaber","inhaberin"].includes(value));
 }
-function can(p){return isFamilyHead()||!!role?.permissions?.[p]}
+function can(p){if(p==="family_access")return ["master","council","leadership","covenant"].includes(String(profile?.role_key||role?.key||"").toLowerCase());return isFamilyHead()||!!role?.permissions?.[p]}
 function canManageCatalog(){
  const allowed=new Set(["familienoberhaupt","council","council","leadership","geschaftsfuehrer","master"]);
  return isFamilyHead()||[role?.key,role?.label,profile?.role_key].some(value=>allowed.has(normalizedRole(value)));
