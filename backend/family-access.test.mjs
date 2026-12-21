@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createFamilyInventory} from './family-inventory.mjs';
+import {createFamilyInventory,familyInventoryPermission} from './family-inventory.mjs';
 import {listGameRoutes} from './rp-routes.mjs';
 
 for(const [name,read] of [
@@ -21,3 +21,13 @@ for(const [name,read] of [
   }
  });
 }
+
+test('virtual inventory permission matrix',()=>{
+ for(const role_key of ['master','council','leadership','covenant','barrelworker','unknown']){
+  const actor={role_key};
+  for(const action of ['read','adjust'])assert.equal(familyInventoryPermission(actor,action),['master','council','leadership','covenant'].includes(role_key));
+  for(const action of ['create','delete','edit'])assert.equal(familyInventoryPermission(actor,action),['master','council','leadership'].includes(role_key));
+  assert.equal(familyInventoryPermission(actor,'unknown'),false);
+ }
+ assert.equal(familyInventoryPermission(null,'adjust'),false);
+});
