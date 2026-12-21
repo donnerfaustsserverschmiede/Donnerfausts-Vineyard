@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
-import {hashPassword} from './auth.mjs';
+import {hashPassword,verifyPassword} from './auth.mjs';
 import {createD1} from './d1.mjs';
 const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
 const roles=JSON.parse(readFileSync(new URL('./roles.json',import.meta.url),'utf8'));
@@ -17,6 +17,13 @@ export async function initialize({db,password,displayName=process.env.BARRELWORK
  statements.push({sql:"INSERT INTO vineyard_profiles(user_id,display_name,role_key,active) SELECT ?,?,'master',1 WHERE NOT EXISTS(SELECT 1 FROM vineyard_profiles)",params:[id,displayName]});
  statements.push({sql:"INSERT INTO vineyard_employee_credentials(employee_id,password_hash) SELECT user_id,? FROM vineyard_profiles WHERE user_id=?",params:[hash,id]});
  await db.batch(statements);
+ // Reconcile only the sole initial master, and only after proving its existing password.
+ const profiles=(await db.query("SELECT p.user_id,p.display_name,p.role_key,c.password_hash FROM vineyard_profiles p LEFT JOIN vineyard_employee_credentials c ON c.employee_id=p.user_id LIMIT 2"))[0]?.results||[];
+ if(profiles.length===1&&profiles[0].role_key==='master'&&profiles[0].display_name==='Donnerfaust'&&displayName!=='Donnerfaust'){
+  const p=profiles[0];
+  if(!await verifyPassword(password,p.password_hash))throw Error('Existing master password verification failed');
+  await db.query("UPDATE vineyard_profiles SET display_name=? WHERE user_id=? AND role_key='master' AND display_name='Donnerfaust' AND (SELECT count(*) FROM vineyard_profiles)=1",[displayName,p.user_id]);
+ }
 }
 // Intentionally separate from the staging web server. Requires an explicit operator invocation.
 if(process.argv.includes('--initialize')){
