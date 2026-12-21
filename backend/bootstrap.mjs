@@ -11,6 +11,7 @@ export async function initialize({db,password,displayName=process.env.BARRELWORK
  // All DDL is non-destructive; do not copy any old business data.
  await db.query(schema);
  const statements=roles.map(r=>({sql:'INSERT OR IGNORE INTO vineyard_roles(key,label,permissions,rank_order,description,icon) VALUES(?,?,?,?,?,?)',params:[r.key,r.label,JSON.stringify(r.permissions),r.rank_order,r.description,r.icon]}));
+ statements.push({sql:"INSERT OR IGNORE INTO vineyard_family_settings(company_key,company_name) VALUES('saloon','Donnerfaust Barrelworks'),('kebab','Donnerfaust Kebab')",params:[]});
  const id=randomUUID();
  const hash=await hashPassword(password);
  statements.push({sql:"INSERT INTO vineyard_profiles(user_id,display_name,role_key,active) SELECT ?,?,'master',1 WHERE NOT EXISTS(SELECT 1 FROM vineyard_profiles)",params:[id,displayName]});
