@@ -1,3 +1,4 @@
+import {initializeCashHistory} from './cash-reports.mjs';
 import {initializeFamilyInventory} from './family-inventory.mjs';
 import {initializeRpRoutes} from './rp-routes.mjs';
 import {readFile} from 'node:fs/promises';
@@ -21,6 +22,7 @@ if(process.env.BARRELWORKS_INITIALIZE==='1'){
 if(process.env.BARRELWORKS_ENABLE_API==='1'){
  const db=stagingD1();
  await initializeFamilyInventory(db);
+ await initializeCashHistory(db);
  await initializeRpRoutes(db);
  const cols=(await db.query("PRAGMA table_info(vineyard_profiles)"))[0].results;
  for(const col of ['first_name','last_name','email'])if(!cols.some(c=>c.name===col))await db.query('ALTER TABLE vineyard_profiles ADD COLUMN '+col+' TEXT');
