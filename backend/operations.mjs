@@ -55,6 +55,20 @@ export function createOperations(db){
   catalog(a);requireId(key);const f=flag(available);
   return commit(db,[currentCatalog(a),guard("EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=? AND category='Produkte')",[key]),S('UPDATE vineyard_inventory SET is_available=?,updated_at=?,updated_by=? WHERE id=?',[f,now(),a.user_id,key]),audit(a,'Produktverfügbarkeit geändert','inventory',key,{is_available:available}),result('vineyard_inventory',key)]);
  }
+ async function catalogMeta(a,key,p){
+  catalog(a);requireId(key);
+  const st=[currentCatalog(a),exists('vineyard_inventory',key)];
+  if(Object.hasOwn(p,'owner_customer_id')){
+   const owner=p.owner_customer_id==null?null:requireId(p.owner_customer_id);
+   st.push(guard('(? IS NULL OR EXISTS(SELECT 1 FROM vineyard_customers WHERE id=?))',[owner,owner]),S('UPDATE vineyard_inventory SET owner_customer_id=?,updated_by=?,updated_at=? WHERE id=?',[owner,a.user_id,now(),key]));
+  }
+  if(Object.hasOwn(p,'is_branded')){
+   const branded=flag(p.is_branded);
+   st.push(guard("EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=? AND category='Produkte')",[key]),S('UPDATE vineyard_inventory SET is_branded=?,updated_by=?,updated_at=? WHERE id=?',[branded,a.user_id,now(),key]));
+  }
+  if(!Object.hasOwn(p,'owner_customer_id')&&!Object.hasOwn(p,'is_branded'))throw Error('Keine Änderung.');
+  st.push(audit(a,'Produktstammdaten geändert','inventory',key),result('vineyard_inventory',key));return commit(db,st);
+ }
  async function saveInventory(a,key,p){
   catalog(a);const create=key==null;key=create?randomUUID():requireId(key);
   const name=str(p.item_name,200),category=p.category,unit=str(p.unit,40),quantity=num(p.quantity),min=num(p.min_stock),purchase=money(p.purchase_price),sale=money(p.sale_price),owner=p.owner_customer_id==null?null:requireId(p.owner_customer_id);
@@ -100,5 +114,5 @@ export function createOperations(db){
   const r=await db.batch([S("SELECT i.invoice_number,i.invoice_type,i.partner_name,i.status,i.created_at,coalesce(p.display_name,'') AS employee_name FROM vineyard_invoices i LEFT JOIN vineyard_profiles p ON p.user_id=i.employee_id WHERE i.share_token=? AND i.status<>'Storniert'",[token]),S("SELECT item_name,unit,quantity,unit_price,line_total FROM vineyard_invoice_items WHERE invoice_id=(SELECT id FROM vineyard_invoices WHERE share_token=? AND status<>'Storniert') ORDER BY created_at,id",[token])]);
   return r[0]?.results?.[0]?{invoice:r[0].results[0],items:r[1].results}:null;
  }
- return Object.freeze({employee,adjustInventory,availability,saveInventory,removeInventory,customer,cash,publicInvoice});
+ return Object.freeze({employee,adjustInventory,availability,saveInventory,catalogMeta,removeInventory,customer,cash,publicInvoice});
 }

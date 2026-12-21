@@ -11,13 +11,21 @@ const rows=r=>r[0]?.results??[];
 // HTTP integration must add request size, origin and rate limiting before public exposure.
 export function createRpc(db){
  const auth=createAuth(db),orders=createOrders(db),recipes=createRecipes(db),ops=createOperations(db);
+ const presence=new Map();
  const read=createReadApi(db,auth),finance=createFinance(db),invoices=createInvoices(db),trades=createTrades(db);
  const publicHandlers=Object.freeze({
   vineyard_order_products:async()=>rows(await db.query("SELECT id,item_name,unit,sale_price,CASE WHEN owner_customer_id IS NULL THEN 0 ELSE 1 END AS owner_customer_id,is_branded FROM vineyard_inventory WHERE category='Produkte' AND is_available=1 AND sale_price>0 ORDER BY item_name")),
   vineyard_create_order_v2:p=>orders.create(p),
   vineyard_public_order:p=>orders.publicOrder(p.p_customer_token),
   vineyard_public_invoice:p=>ops.publicInvoice(p.p_share_token),
-  vineyard_check_employee_password:p=>auth.login(p.p_employee_id,p.p_password)
+  vineyard_check_employee_password:async p=>{
+   const token=await auth.login(p.p_employee_id,p.p_password);
+   if(token){
+    const actor=await auth.actor(token);
+    if(actor)await db.query("INSERT INTO vineyard_audit_log(actor_id,action,entity,entity_id,details) VALUES(?,'Mitarbeiter angemeldet','session',?,?)",[actor.user_id,actor.user_id,JSON.stringify({display_name:actor.display_name})]);
+   }
+   return token;
+  }
  });
  const privateHandlers=Object.freeze({
   vineyard_order_employees:async(a)=>{
@@ -47,6 +55,7 @@ export function createRpc(db){
   vineyard_family_save_report:(a,p)=>finance.saveReport(a,p),
   vineyard_family_deposit:(a,p)=>finance.deposit(a,p),
   vineyard_family_withdraw:(a,p)=>finance.withdraw(a,p),
+  barrelworks_inventory_meta:(a,p)=>ops.catalogMeta(a,p.id,p.item),
   barrelworks_save_inventory:(a,p)=>ops.saveInventory(a,p.id??null,p.item),
   barrelworks_manage_customer:(a,p)=>ops.customer(a,p.action,p.id??null,p.customer),
   barrelworks_manage_cash:(a,p)=>ops.cash(a,p.action,p.id??null,p.booking)
@@ -54,12 +63,23 @@ export function createRpc(db){
  async function invoke(name,p={},token){
   if(typeof name!=='string'||p===null||typeof p!=='object'||Array.isArray(p))throw Error('Ungültige Anfrage.');
   if(Object.hasOwn(publicHandlers,name))return publicHandlers[name](p);
-  if(name==='vineyard_revoke_employee_session')return auth.revoke(token);
+  if(name==='vineyard_revoke_employee_session'){
+   presence.delete(token);const a=await auth.actor(token);const revoked=await auth.revoke(token);
+   if(a)await db.query("INSERT INTO vineyard_audit_log(actor_id,action,entity,entity_id,details) VALUES(?,'Mitarbeiter abgemeldet','session',?,?)",[a.user_id,a.user_id,JSON.stringify({display_name:a.display_name})]);
+   return revoked;
+  }
   const a=await auth.actor(token);
   if(!a)throw Error('Anmeldung erforderlich.');
   if(name==='vineyard_current_employee_id')return a.user_id;
   if(name==='barrelworks_current_employee')return a;
   if(a.must_change_password)throw Error('Passwortänderung erforderlich.');
+  if(name==='barrelworks_presence'){
+   const now=Date.now();
+   for(const [key,entry] of presence)if(entry.expires<=now)presence.delete(key);
+   if(presence.size>=2048&&!presence.has(token))throw Error('Präsenz momentan nicht verfügbar.');
+   presence.set(token,{user_id:a.user_id,display_name:a.display_name,expires:now+60000});
+   return [...new Map([...presence.values()].map(x=>[x.user_id,{user_id:x.user_id,display_name:x.display_name}])).values()];
+  }
   if(!Object.hasOwn(privateHandlers,name))throw Error('Unbekannte Funktion.');
   return privateHandlers[name](a,p);
  }

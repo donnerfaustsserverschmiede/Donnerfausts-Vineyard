@@ -44,7 +44,8 @@ export function createHttpApi(db,{origin,clock=()=>Date.now()}={}){
     try{send(res,200,await rpc.invoke(p.name,p.params??{},token));}
     finally{if(login)activeLogins--;}
    }else if(path==='/api/read'){
-    send(res,200,await rpc.read({...p,token}));
+    const result=await rpc.read({...p,token});
+    res.statusCode=200;res.setHeader('Content-Type','application/json; charset=utf-8');res.setHeader('Cache-Control','no-store');res.end(JSON.stringify({...result,error:null}));
    }else send(res,404,null,'Unbekannte Schnittstelle.');
   }catch{
    // Do not return driver errors, SQL strings, passwords, stack traces or request data.

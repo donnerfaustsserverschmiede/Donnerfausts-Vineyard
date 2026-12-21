@@ -1,115 +1,39 @@
-const SUPABASE_URL="https://qsyijgvikxmwmhaiulne.supabase.co";
-const SUPABASE_KEY="sb_publishable_5qeUg0c0T0IyLh8g0cUj6Q_ZJYgZYJ_";
-if(!window.supabase||typeof window.supabase.createClient!=="function"){
- document.body.innerHTML='<div class="loading"><b>Donnerfaust Barrelworks konnte nicht geladen werden.</b><br><small>Die Supabase-Bibliothek ist nicht verfügbar. Bitte Seite neu laden.</small></div>';
- throw new Error("Supabase-Bibliothek konnte nicht geladen werden.");
-}
 let currentEmployeeId=sessionStorage.getItem("vineyard_employee_id")||"";
-const employeeFetch=(input,init={})=>{
- const headers=new Headers(input instanceof Request?input.headers:undefined);
- for(const [k,v] of new Headers(init.headers||{}).entries())headers.set(k,v);
- const employeeSession=sessionStorage.getItem("vineyard_employee_session")||"";
- if(employeeSession)headers.set("x-employee-session",employeeSession);else headers.delete("x-employee-session");
- headers.delete("x-employee-id");
- return fetch(input,{...init,headers});
-};
-const supabaseClient=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{global:{fetch:employeeFetch},auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}});
+const barrelworksClient=window.barrelworksClient;
+if(!barrelworksClient)throw Error("Barrelworks-Client konnte nicht geladen werden.");
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const asArray=value=>Array.isArray(value)?value:[];
 const esc=s=>String(s??"").replace(/[&<>"']/g,m=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[m]));
 const money=n=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(Number(n)||0);
 const dateTime=()=>new Date().toLocaleString("de-DE");
 let profile=null, role=null, page="dashboard";
-let presenceChannel=null, onlineCount=0, onlineNames=[], orderRealtimeChannel=null, inventoryRealtimeChannel=null;
+let onlineCount=0, onlineNames=[];
 
+let refreshTimer=null,presenceTimer=null;
 function startInventoryRealtime(){
- try{
-  if(inventoryRealtimeChannel||!supabaseClient?.channel)return;
-  const channel=supabaseClient.channel("donnerfaust-vineyards-inventory-live");
-  channel.on("postgres_changes",{event:"*",schema:"public",table:"vineyard_inventory"},()=>{
-   if(["inventory","dashboard","cash","commission","trades","purchase","sales"].includes(page))void render();
-  });
-  channel.on("postgres_changes",{event:"*",schema:"public",table:"vineyard_cashbook"},()=>{
-   if(["dashboard","cash","commission"].includes(page))void render();
-  });
-  channel.subscribe();
-  inventoryRealtimeChannel=channel;
- }catch(err){console.warn("Lager-Liveaktualisierung konnte nicht gestartet werden:",err)}
+ if(refreshTimer)return;
+ refreshTimer=setInterval(()=>{if(profile&&!document.hidden&&!document.querySelector(".modalback")&&["inventory","dashboard","cash","commission","purchase","sales","orders","invoices"].includes(page))void render();},20000);
 }
-function startOrderRealtime(){
- try{
-  if(page!=="orders"||orderRealtimeChannel||!supabaseClient?.channel)return;
-  const channel=supabaseClient.channel("donnerfaust-vineyards-orders");
-  channel.on("postgres_changes",{event:"*",schema:"public",table:"vineyard_orders"},()=>{if(page==="orders")render()});
-  channel.subscribe();
-  orderRealtimeChannel=channel;
- }catch(_){}
-}
-function stopOrderRealtime(){
- if(orderRealtimeChannel){try{supabaseClient.removeChannel(orderRealtimeChannel)}catch(_){}orderRealtimeChannel=null;}
+function startOrderRealtime(){startInventoryRealtime();}
+function stopOrderRealtime(){}
+function stopPresence(){
+ if(presenceTimer)clearInterval(presenceTimer);presenceTimer=null;
+ if(refreshTimer)clearInterval(refreshTimer);refreshTimer=null;
+ onlineNames=[];onlineCount=0;
 }
 function startPresence(){
-  try{
-    if(!profile?.user_id || !supabaseClient?.channel)return;
-    if(presenceChannel){
-      try{supabaseClient.removeChannel(presenceChannel)}catch(_){}
-      presenceChannel=null;
-    }
-    const channel=supabaseClient.channel("donnerfaust-vineyards-online",{config:{presence:{key:String(profile.user_id)}}});
-    const updateOnline=()=>{
-      try{
-        const state=channel.presenceState()||{};
-        const ids=new Set();
-        Object.keys(state).forEach(k=>{
-          (state[k]||[]).forEach(entry=>{
-            const id=String(entry?.user_id||k);
-            if(id)ids.add(id);
-          });
-        });
-        onlineNames=[];
-        Object.keys(state).forEach(k=>{
-          (state[k]||[]).forEach(entry=>{
-            const id=String(entry?.user_id||k);
-            const name=String(entry?.display_name||"").trim();
-            if(id && name && !onlineNames.includes(name))onlineNames.push(name);
-          });
-        });
-        if(profile?.display_name && !onlineNames.includes(String(profile.display_name)))onlineNames.unshift(String(profile.display_name));
-        onlineNames.sort((a,b)=>a.localeCompare(b,"de"));
-        onlineCount=onlineNames.length||1;
-        const el=document.querySelector("#onlineCount");
-        if(el)el.textContent=String(onlineCount);
-        const namesEl=document.querySelector("#onlineNames");
-        if(namesEl)namesEl.textContent=onlineNames.join(" · ")||String(profile?.display_name||"");
-      }catch(_){
-        onlineCount=1;
-        const el=document.querySelector("#onlineCount");
-        if(el)el.textContent="1";
-      }
-    };
-    channel
-      .on("presence",{event:"sync"},updateOnline)
-      .on("presence",{event:"join"},updateOnline)
-      .on("presence",{event:"leave"},updateOnline)
-      .subscribe(async status=>{
-        if(status!=="SUBSCRIBED")return;
-        try{
-          await channel.track({user_id:String(profile.user_id),display_name:String(profile.display_name||"")});
-          updateOnline();
-        }catch(_){
-          onlineCount=1;
-          const el=document.querySelector("#onlineCount");
-          if(el)el.textContent="1";
-        }
-      });
-    presenceChannel=channel;
-  }catch(_){
-    onlineCount=1;
-    const el=document.querySelector("#onlineCount");
-    if(el)el.textContent="1";
-  }
+ stopPresence();
+ const heartbeat=async()=>{
+  if(!profile?.user_id)return;
+  const r=await barrelworksClient.rpc("barrelworks_presence");
+  if(r.error)return;
+  onlineNames=[...new Set((r.data||[]).map(x=>x.display_name))].sort((a,b)=>a.localeCompare(b,"de"));
+  onlineCount=(r.data||[]).length;
+  const el=document.querySelector("#onlineCount"),names=document.querySelector("#onlineNames");
+  if(el)el.textContent=String(onlineCount);if(names)names.textContent=onlineNames.join(" · ");
+ };
+ void heartbeat();presenceTimer=setInterval(heartbeat,20000);startInventoryRealtime();
 }
-
 const NAV=[
 ["dashboard","⌂","Übersicht","dashboard"],
 ["orders","🛒","BESTELLUNGEN","orders_manage"],
@@ -146,65 +70,41 @@ function badge(s){const good=["Bezahlt","OK","Bestellung abgeschlossen"].include
 
 
 async function init(){
- if(!window.supabase||typeof window.supabase.createClient!=="function")throw Error("Die Supabase-Bibliothek konnte nicht geladen werden.");
  const publicToken=new URLSearchParams(location.search).get("rechnung");
  if(publicToken)return publicInvoice(publicToken);
  await selectEmployee(false);
 }
 async function selectEmployee(forcePicker=true){
- const {data:employees,error}=await supabaseClient.from("vineyard_profiles").select("user_id,display_name,role_key,active,phone,vineyard_roles:role_key(key,label,permissions,rank_order)").eq("active",true).order("display_name");
- if(error)throw error;
- if(!employees?.length)throw Error("Es sind noch keine aktiven Mitarbeiter hinterlegt.");
- const saved=employees.find(x=>x.user_id===currentEmployeeId);
- if(!forcePicker&&saved&&sessionStorage.getItem("vineyard_employee_session")){
-  const {data:verified,error:verifyError}=await supabaseClient.rpc("vineyard_current_employee_id");
-  if(!verifyError&&verified===saved.user_id){setCurrentEmployee(saved);await render();startPresence();installAuditLifecycleListeners();return;}
-  sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";
+ stopPresence();
+ if(!forcePicker&&sessionStorage.getItem("vineyard_employee_session")){
+  const result=await barrelworksClient.rpc("barrelworks_current_employee");
+  if(!result.error&&result.data&&!result.data.must_change_password){setCurrentEmployee(result.data);await render();startPresence();return;}
  }
- document.body.innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>Mitarbeiter auswählen</p></div><p class="muted" style="margin:18px 0">Wähle deinen Namen aus. Anschließend wird das persönliche Passwort dieses Mitarbeiters abgefragt.</p><div class="employeegrid">${employees.map(x=>'<button type="button" class="employee" data-choose-employee="'+esc(x.user_id)+'" style="text-align:left;width:100%;cursor:pointer"><div class="avatar">'+esc(initials(x.display_name))+'</div><div style="flex:1"><b>'+esc(x.display_name)+'</b><small>'+esc(x.vineyard_roles?.label||x.role_key)+'</small></div><span>›</span></button>').join("")}</div></div></div>`;
- $$("[data-choose-employee]").forEach(button=>button.addEventListener("click",async()=>{
-  const employee=employees.find(x=>x.user_id===button.dataset.chooseEmployee);if(!employee)return;
-  button.disabled=true;
+ sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";
+ document.body.innerHTML='<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>Mitarbeiteranmeldung</p></div><form id="employeePasswordForm"><label>Name<input name="employee" autocomplete="username" required></label><label>Passwort<input name="password" type="password" autocomplete="current-password" required></label><div id="employeePasswordError" class="error" style="display:none"></div><div class="actions"><button type="submit" class="btn primary">Anmelden</button></div></form></div></div>';
+ const form=$("#employeePasswordForm"),eb=$("#employeePasswordError");
+ form.onsubmit=async ev=>{
+  ev.preventDefault();const button=ev.submitter;button.disabled=true;eb.style.display="none";
   try{
-   const {data:hasPassword,error:pe}=await supabaseClient.rpc("vineyard_employee_has_password",{p_employee_id:employee.user_id});
-   if(pe)throw pe;if(!hasPassword)throw Error("Für diesen Mitarbeiter wurde noch kein Passwort eingerichtet.");
-   document.body.innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>${esc(employee.display_name)} · Passwort</p></div><p class="muted" style="margin:18px 0">Bitte gib das persönliche Passwort für diesen Mitarbeiter ein.</p><form id="employeePasswordForm"><label>Passwort<input id="employeePassword" type="password" autocomplete="current-password" minlength="8" required></label><div id="employeePasswordError" class="error" style="display:none"></div><div class="actions"><button type="button" class="btn outline" id="backToEmployees">Zurück</button><button type="submit" class="btn primary">Anmelden</button></div></form></div></div>`;
-   const input=$("#employeePassword"),form=$("#employeePasswordForm"),back=$("#backToEmployees");
-   back.onclick=()=>selectEmployee(true);input.focus();
-   form.onsubmit=async ev=>{
-    ev.preventDefault();const submit=ev.submitter;submit.disabled=true;const eb=$("#employeePasswordError");if(eb){eb.style.display="none";eb.textContent=""}
-    try{
-     const {data:token,error}=await supabaseClient.rpc("vineyard_check_employee_password",{p_employee_id:employee.user_id,p_password:input.value});
-     if(error)throw error;if(!token)throw Error("Das Passwort ist falsch.");
-     sessionStorage.setItem("vineyard_employee_session",String(token));sessionStorage.setItem("vineyard_employee_id",String(employee.user_id));
-     setCurrentEmployee(employee);await auditLog("Mitarbeiter angemeldet","session",employee.user_id,{display_name:employee.display_name,role_key:employee.role_key});await render();startPresence();installAuditLifecycleListeners();
-    }catch(err){if(eb){eb.textContent=err?.message||String(err);eb.style.display="block"}else alert(err?.message||String(err));submit.disabled=false;input.focus();input.select();}
-   };
-  }catch(err){alert(err?.message||String(err));button.disabled=false}
- }));
-}
-function setCurrentEmployee(employee){profile=employee;role=employee.vineyard_roles;currentEmployeeId=employee.user_id;sessionStorage.setItem("vineyard_employee_id",currentEmployeeId);}
-let auditLifecycleInstalled=false;
-function installAuditLifecycleListeners(){
- if(auditLifecycleInstalled)return;
- auditLifecycleInstalled=true;
- const leave=reason=>{
-  const actor=profile;if(!actor?.user_id)return;
-  const session=sessionStorage.getItem("vineyard_employee_session")||"";
-  const event={actor_id:actor.user_id,actor_name:actor.display_name||"",action:"Webseite verlassen",entity:"session",entity_id:String(actor.user_id),details:{display_name:actor.display_name||"",reason},occurred_at:new Date().toISOString()};
-  // Fire both destinations immediately; pagehide handlers cannot safely await a network round trip.
-  try{void supabaseClient.from("vineyard_audit_log").insert({actor_id:event.actor_id,action:event.action,entity:event.entity,entity_id:event.entity_id,details:event.details})}catch(_){}
-  if(session){
-   try{fetch(SUPABASE_URL+"/functions/v1/vineyard-discord-audit",{method:"POST",headers:{"Content-Type":"application/json","apikey":SUPABASE_KEY,"x-employee-session":session},body:JSON.stringify(event),keepalive:true}).catch(()=>{})}catch(_){}
-  }
+   const {data:token,error}=await barrelworksClient.rpc("vineyard_check_employee_password",{p_employee_id:form.elements.employee.value.trim(),p_password:form.elements.password.value});
+   if(error||!token)throw Error(error?.message||"Name oder Passwort ist falsch.");
+   sessionStorage.setItem("vineyard_employee_session",token);
+   const r=await barrelworksClient.rpc("barrelworks_current_employee");
+   if(r.error||!r.data)throw Error("Sitzung konnte nicht geladen werden.");
+   if(r.data.must_change_password)throw Error("Das Passwort muss vom zuständigen Administrator erneuert werden.");
+   setCurrentEmployee(r.data);await render();startPresence();
+  }catch(error){sessionStorage.removeItem("vineyard_employee_session");eb.style.display="block";eb.textContent=error.message||String(error);button.disabled=false;}
  };
- window.addEventListener("pagehide",()=>leave("Tab oder Fenster geschlossen, Seite neu geladen oder verlassen"));
+}
+function setCurrentEmployee(employee){
+ profile=employee;role={key:employee.role_key,label:employee.role_label,permissions:employee.permissions,rank_order:employee.rank_order};
+ currentEmployeeId=employee.user_id;sessionStorage.setItem("vineyard_employee_id",currentEmployeeId);
 }
 function shell(content){
  const nav=NAV.filter(n=>can(n[3])||role?.key==="admin").map(n=>`<button type="button" class="nav ${page===n[0]?"active":""}" data-page="${n[0]}"><i>${n[1]}</i>${n[2]}</button>`).join("");
  document.body.innerHTML=`<div class="nav-overlay" id="navOverlay"></div><aside class="sidebar" id="sidebar"><div class="brand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><div><b>Donnerfaust Barrelworks</b><small>Interne Verwaltung</small></div></div><nav>${nav}</nav><div class="sidefoot"><span class="online"></span>${esc(profile.display_name)} · ${esc(role.label)}<br><button id="switchEmployee" class="mini" style="margin-top:9px">Mitarbeiter wechseln</button></div></aside><main class="main"><header class="top"><div class="topTitle"><button class="hamb" id="hamb" type="button" aria-label="Menü öffnen" aria-expanded="false">☰</button><img class="topbrandlogo" src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"><div><span class="crumb">DONNERFAUST BARRELWORKS</span><h2>${esc(pageTitle())}</h2></div></div><div class="topright"><span class="online"></span><b>${esc(profile.display_name)}</b><span class="avatar">${esc(initials(profile.display_name))}</span></div></header><section class="content">${content}</section></main><div id="modalroot"></div>`;
  const switchEmployee=$("#switchEmployee");
- if(switchEmployee) switchEmployee.addEventListener("click",async e=>{e.preventDefault();const oldProfile=profile;if(oldProfile?.user_id)await auditLog("Mitarbeiter abgemeldet","session",oldProfile.user_id,{display_name:oldProfile.display_name,reason:"Mitarbeiterwechsel"});if(presenceChannel){try{await supabaseClient.removeChannel(presenceChannel)}catch(_){}presenceChannel=null;}stopOrderRealtime();const token=sessionStorage.getItem("vineyard_employee_session")||"";if(token){try{await supabaseClient.rpc("vineyard_revoke_employee_session",{p_token:token})}catch(_){}}sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";profile=null;role=null;await selectEmployee(true)});
+ if(switchEmployee) switchEmployee.addEventListener("click",async e=>{e.preventDefault();const oldProfile=profile;if(oldProfile?.user_id)await auditLog("Mitarbeiter abgemeldet","session",oldProfile.user_id,{display_name:oldProfile.display_name,reason:"Mitarbeiterwechsel"});stopPresence();const token=sessionStorage.getItem("vineyard_employee_session")||"";if(token){try{await barrelworksClient.rpc("vineyard_revoke_employee_session",{p_token:token})}catch(_){}}sessionStorage.removeItem("vineyard_employee_session");sessionStorage.removeItem("vineyard_employee_id");currentEmployeeId="";profile=null;role=null;await selectEmployee(true)});
 }
 function pageTitle(){return ({family:"Familie",dashboard:"Übersicht",customers:"Kunden",invoices:"Rechnungen",orders:"Bestellungen",inventory:"Lagerübersicht",purchase:"Einkauf",sales:"Verkauf",cash:"Kasse",employees:"Mitarbeiter",appointments:"Termine",commission:"Provision",manual:"Betriebsanleitung"})[page]||"Übersicht"}
 function initials(n){return String(n||"DF").split(" ").map(x=>x[0]).join("").slice(0,2).toUpperCase()}
@@ -213,8 +113,8 @@ function intro(k,h,p,action,label){return '<div class="intro"><div><div class="e
 
 async function dashboard(){
  const [invoiceCount,orderCount]=await Promise.all([
-  can("invoice_view")?supabaseClient.from("vineyard_invoices").select("id",{count:"exact",head:true}).eq("status","Offen"):Promise.resolve({count:0,error:null}),
-  supabaseClient.from("vineyard_orders").select("id",{count:"exact",head:true}).in("status",["Eingegangen","In Bearbeitung","Abhol-/Versandbereit"])
+  can("invoice_view")?barrelworksClient.from("vineyard_invoices").select("id",{count:"exact",head:true}).eq("status","Offen"):Promise.resolve({count:0,error:null}),
+  barrelworksClient.from("vineyard_orders").select("id",{count:"exact",head:true}).in("status",["Eingegangen","In Bearbeitung","Abhol-/Versandbereit"])
  ]);
  const openInvoices=invoiceCount.error?0:(invoiceCount.count||0);
  const openOrders=orderCount.error?0:(orderCount.count||0);
@@ -232,10 +132,10 @@ async function dashboard(){
 }
 
 async function invoices(){
- const {data:rawRows,error}=await supabaseClient.from("vineyard_invoices").select("id,invoice_number,invoice_type,partner_name,status,created_at,created_by,employee_id,commission_rate,commission_amount").order("created_at",{ascending:false});
+ const {data:rawRows,error}=await barrelworksClient.from("vineyard_invoices").select("id,invoice_number,invoice_type,partner_name,status,created_at,created_by,employee_id,commission_rate,commission_amount").order("created_at",{ascending:false});
  if(error)return errorBox(error.message);
  const rows=asArray(rawRows);
- const {data:rawEmployees,error:ee}=await supabaseClient.rpc("vineyard_order_employees");
+ const {data:rawEmployees,error:ee}=await barrelworksClient.rpc("vineyard_order_employees");
  if(ee)return errorBox(ee.message);
  const employees=asArray(rawEmployees);
  const emap=Object.fromEntries(employees.map(x=>[x.user_id,x.display_name]));
@@ -250,10 +150,10 @@ async function invoices(){
  '</tbody></table></div></div>';
 }
 async function orders(){
- const {data:rawRows,error}=await supabaseClient.from("vineyard_orders").select("id,order_number,status,customer_name,customer_email,customer_phone,customer_address,customer_note,employee_id,completed_by,total,commission_rate,commission_amount,delivery_date,delivery_requested,delivery_fee,created_at,accepted_at,completed_at,customer_id,subtotal_before_discount,customer_discount_percent").order("created_at",{ascending:false});
+ const {data:rawRows,error}=await barrelworksClient.from("vineyard_orders").select("id,order_number,status,customer_name,customer_email,customer_phone,customer_address,customer_note,employee_id,completed_by,total,commission_rate,commission_amount,delivery_date,delivery_requested,delivery_fee,created_at,accepted_at,completed_at,customer_id,subtotal_before_discount,customer_discount_percent").order("created_at",{ascending:false});
  if(error)return errorBox(error.message);
  const rows=Array.isArray(rawRows)?rawRows:[];
- const [{data:rawEmployees,error:ee},{data:customerRows,error:ce},{data:completionLogs,error:le}]=await Promise.all([supabaseClient.rpc("vineyard_order_employees"),supabaseClient.from("vineyard_customers").select("id,name,discount_percent").eq("active",true).order("name"),supabaseClient.from("vineyard_audit_log").select("entity_id,actor_id,created_at").eq("entity","order").eq("action","Bestellung abgeschlossen").order("created_at",{ascending:false})]);
+ const [{data:rawEmployees,error:ee},{data:customerRows,error:ce},{data:completionLogs,error:le}]=await Promise.all([barrelworksClient.rpc("vineyard_order_employees"),barrelworksClient.from("vineyard_customers").select("id,name,discount_percent").eq("active",true).order("name"),Promise.resolve({data:[],error:null})]);
  if(ee)return errorBox(ee.message);if(ce)return errorBox(ce.message);if(le)return errorBox(le.message);
  const employees=Array.isArray(rawEmployees)?rawEmployees:[];
  const customersList=Array.isArray(customerRows)?customerRows:[];
@@ -264,7 +164,7 @@ async function orders(){
  for(const x of rows){if(x.completed_by)completedByOrder[x.id]=x.completed_by;}
  for(const log of (completionLogs||[])){if(log.actor_id&&!completedByOrder[log.entity_id])completedByOrder[log.entity_id]=log.actor_id;}
  const completedIds=[...new Set([...Object.values(completedByOrder),...rows.filter(x=>x.completed_by).map(x=>x.completed_by)])];
- const {data:completedProfiles=[],error:cpe}=completedIds.length?await supabaseClient.from("vineyard_profiles").select("user_id,display_name").in("user_id",completedIds):{data:[],error:null};
+ const {data:completedProfiles=[],error:cpe}=completedIds.length?await barrelworksClient.from("vineyard_profiles").select("user_id,display_name").in("user_id",completedIds):{data:[],error:null};
  if(cpe)return errorBox(cpe.message);
  const completedNames=Object.fromEntries((completedProfiles||[]).map(x=>[x.user_id,x.display_name]));
  rows.forEach(x=>{x.employee_name=emap[x.employee_id]||"—";x.completed_by_name=completedNames[completedByOrder[x.id]]||"—";});
@@ -292,12 +192,12 @@ async function orders(){
 }
 
 async function orderModal(id){
- const {data:order,error}=await supabaseClient.from("vineyard_orders").select("id,order_number,status,customer_name,customer_email,customer_phone,customer_address,customer_note,employee_id,total,commission_rate,commission_amount,delivery_date,delivery_requested,delivery_fee,created_at,accepted_at,completed_at").eq("id",id).single();
+ const {data:order,error}=await barrelworksClient.from("vineyard_orders").select("id,order_number,status,customer_name,customer_email,customer_phone,customer_address,customer_note,employee_id,total,commission_rate,commission_amount,delivery_date,delivery_requested,delivery_fee,created_at,accepted_at,completed_at").eq("id",id).single();
  if(error)throw error;
- const {data:items=[],error:ie}=await supabaseClient.from("vineyard_order_items").select("item_name,unit,quantity,unit_price,line_total").eq("order_id",id).order("created_at");
+ const {data:items=[],error:ie}=await barrelworksClient.from("vineyard_order_items").select("item_name,unit,quantity,unit_price,line_total").eq("order_id",id).order("created_at");
  if(ie)throw ie;
- const employee=order.employee_id?await supabaseClient.from("vineyard_profiles").select("display_name").eq("user_id",order.employee_id).maybeSingle():{data:null};
- const closer=order.completed_by?await supabaseClient.from("vineyard_profiles").select("display_name").eq("user_id",order.completed_by).maybeSingle():{data:null};
+ const employee=order.employee_id?await barrelworksClient.from("vineyard_profiles").select("display_name").eq("user_id",order.employee_id).maybeSingle():{data:null};
+ const closer=order.completed_by?await barrelworksClient.from("vineyard_profiles").select("display_name").eq("user_id",order.completed_by).maybeSingle():{data:null};
  const date=order.delivery_date?new Date(order.delivery_date+"T00:00:00").toLocaleDateString("de-DE"):"—";
  const rows=items.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+Number(x.quantity).toLocaleString("de-DE")+' '+esc(x.unit)+'</td><td>'+money(x.unit_price)+'</td><td>'+money(x.line_total)+'</td></tr>').join("");
  $("#modalroot").innerHTML='<div class="modalback"><div class="modal"><div class="modalhead"><b>Bestellung · '+esc(order.order_number)+'</b><button type="button" id="x">×</button></div><div class="grid2"><div class="panel"><b>Kunde</b><p>'+esc(order.customer_name)+'</p><b>Lieferdatum</b><p>'+esc(date)+'</p><b>Lieferung</b><p>'+(order.delivery_requested?"Ja · +10% Liefergebühr":"Nein")+'</p></div><div class="panel"><b>Status</b><p>'+badge(order.status)+'</p><b>Angenommen von</b><p>'+esc(employee?.data?.display_name||"Noch nicht zugewiesen")+'</p><b>Abgeschlossen von</b><p>'+esc(closer?.data?.display_name||"—")+'</p><b>Provision</b><p>'+money(order.commission_amount||0)+'</p></div></div><div class="tablewrap"><table><thead><tr><th>Produkt</th><th>Menge</th><th>Einzelpreis</th><th>Gesamt</th></tr></thead><tbody>'+rows+'</tbody></table></div><div class="publicTotal"><span>Gesamtsumme</span><b>'+money(order.total)+'</b></div><p class="muted">'+esc(order.customer_note||"")+'</p><div class="actions"><button type="button" class="btn outline" id="closeOrderModal">Schließen</button></div></div></div>';
@@ -308,9 +208,9 @@ async function updateOrderStatus(id,status){
  const button=document.querySelector('[data-order-status="'+id+'|'+status+'"]');
  if(button)button.disabled=true;
  try{
-  const {data:order}=await supabaseClient.from("vineyard_orders").select("order_number,customer_name,total,delivery_date").eq("id",id).maybeSingle();
-  const {data:orderItems=[]}=await supabaseClient.from("vineyard_order_items").select("item_name,quantity,unit").eq("order_id",id);
-  const {error}=await supabaseClient.rpc("vineyard_update_order_status",{p_order_id:id,p_status:status});
+  const {data:order}=await barrelworksClient.from("vineyard_orders").select("order_number,customer_name,total,delivery_date").eq("id",id).maybeSingle();
+  const {data:orderItems=[]}=await barrelworksClient.from("vineyard_order_items").select("item_name,quantity,unit").eq("order_id",id);
+  const {error}=await barrelworksClient.rpc("vineyard_update_order_status",{p_order_id:id,p_status:status});
   if(error)throw error;
   await auditLog(status==="In Bearbeitung"?"Bestellung angenommen":status==="Abhol-/Versandbereit"?"Bestellung abhol-/versandbereit":"Bestellung abgeschlossen","order",id,{status,order_number:order?.order_number||"",customer_name:order?.customer_name||"",total:Number(order?.total||0),delivery_date:order?.delivery_date||"",items:(orderItems||[]).map(x=>({item_name:x.item_name,quantity:Number(x.quantity||0),unit:x.unit||""}))});
   if(status==="Abhol-/Versandbereit")alert("Die Bestellung ist jetzt als abhol-/versandbereit markiert. Lagerbestand und Kasse bleiben bis zum endgültigen Abschluss unverändert.");
@@ -319,20 +219,20 @@ async function updateOrderStatus(id,status){
  }catch(err){alert(err.message||String(err))}finally{if(button)button.disabled=false}
 }
 async function deleteOrder(id){
- const {data:order}=await supabaseClient.from("vineyard_orders").select("order_number,customer_name,status,total").eq("id",id).maybeSingle();
- const {data:items=[]}=await supabaseClient.from("vineyard_order_items").select("item_name,quantity,unit,unit_price,line_total").eq("order_id",id);
+ const {data:order}=await barrelworksClient.from("vineyard_orders").select("order_number,customer_name,status,total").eq("id",id).maybeSingle();
+ const {data:items=[]}=await barrelworksClient.from("vineyard_order_items").select("item_name,quantity,unit,unit_price,line_total").eq("order_id",id);
  if(!confirm("Diese Bestellung wirklich löschen?"))return;
- const {error}=await supabaseClient.rpc("vineyard_delete_order",{p_order_id:id});
+ const {error}=await barrelworksClient.rpc("vineyard_delete_order",{p_order_id:id});
  if(error)throw error;
  await auditLog("Bestellung gelöscht","order",id,{order_number:order?.order_number||"",customer_name:order?.customer_name||"",status:order?.status||"",total:Number(order?.total||0),items:(items||[]).map(x=>({item_name:x.item_name,quantity:x.quantity,unit:x.unit,unit_price:x.unit_price,line_total:x.line_total}))});
  await render();
 }
 async function admin(){
  if(!role?.permissions?.admin_access)return errorBox("Kein Admin-Zugang.");
- const {data:rows=[],error}=await supabaseClient.from("vineyard_audit_log").select("*").order("created_at",{ascending:false}).limit(500);
+ const {data:rows=[],error}=await barrelworksClient.from("vineyard_audit_log").select("*").order("created_at",{ascending:false}).limit(500);
  if(error)return errorBox(error.message);
  const actorIds=[...new Set(rows.map(x=>x.actor_id).filter(Boolean))];
- const {data:actors=[]}=actorIds.length?await supabaseClient.from("vineyard_profiles").select("user_id,display_name").in("user_id",actorIds):{data:[]};
+ const {data:actors=[]}=actorIds.length?await barrelworksClient.from("vineyard_profiles").select("user_id,display_name").in("user_id",actorIds):{data:[]};
  const actorMap=Object.fromEntries((actors||[]).map(x=>[x.user_id,x.display_name]));
  const actorName=x=>actorMap[x.actor_id]||x.details?.actor_name||"SYSTEM";
  const formatDate=x=>{const d=new Date(x.created_at);return d.toLocaleDateString("de-DE")+" · "+d.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})+" Uhr"};
@@ -368,8 +268,8 @@ async function admin(){
 }
 async function inventory(){
  const [{data:items=[],error},{data:customerRows=[],error:ce}]=await Promise.all([
-  supabaseClient.from("vineyard_inventory").select("*").order("category").order("item_name"),
-  supabaseClient.from("vineyard_customers").select("id,name,active").order("name")
+  barrelworksClient.from("vineyard_inventory").select("*").order("category").order("item_name"),
+  barrelworksClient.from("vineyard_customers").select("id,name,active").order("name")
  ]);
  if(error)return errorBox(error.message);
  if(ce)return errorBox(ce.message);
@@ -391,12 +291,12 @@ function inventoryRows(items,customers=[]){
  }).join("")||'<tr><td colspan="9" class="muted">Noch keine Lagerartikel angelegt.</td></tr>';
 }
 async function recipes(){
- const {data:rowsRaw=[],error}=await supabaseClient.from("vineyard_recipes").select("*");
+ const {data:rowsRaw=[],error}=await barrelworksClient.from("vineyard_recipes").select("*");
  const rows=[...rowsRaw].sort((a,b)=>String(a.name||"").localeCompare(String(b.name||""),"de",{numeric:true,sensitivity:"base"}));
  if(error)return errorBox(error.message);
- const {data:inv=[]}=await supabaseClient.from("vineyard_inventory").select("id,item_name,unit,category");
+ const {data:inv=[]}=await barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,category");
  const map=Object.fromEntries(inv.map(x=>[x.id,x]));
- const {data:items=[]}=await supabaseClient.from("vineyard_recipe_items").select("recipe_id,quantity,inventory_id,vineyard_inventory:inventory_id(item_name,unit,category)").order("created_at");
+ const {data:items=[]}=await barrelworksClient.from("vineyard_recipe_items").select("recipe_id,quantity,inventory_id,vineyard_inventory:inventory_id(item_name,unit,category)").order("created_at");
  const byRecipe={};asArray(items).forEach(x=>(byRecipe[x.recipe_id]??=[]).push(x));
  return intro("REZEPTE","Rezeptverwaltung","Hier legst du fest, welche im Lager angelegten Zutaten für ein Produkt benötigt werden.",canManageRecipes()?"newrecipe":null,canManageRecipes()?"+ Rezept":null)+
  '<div class="recipehint"><b>Wichtig:</b> Nur Artikel, die vorher im <b>Lager</b> angelegt wurden, können hier ausgewählt werden. Als Zutaten können sowohl <b>Zutaten</b> als auch bereits hergestellte <b>Produkte</b> verwendet werden. Das Rezept-Ergebnis muss als <b>Produkt</b> angelegt sein.</div>'+
@@ -411,8 +311,8 @@ async function recipes(){
 }
 async function production(){
  const [{data:recipes=[],error:recipeError},{data:inv=[],error:invError}]=await Promise.all([
-  supabaseClient.from("vineyard_recipes").select("id,name,output_inventory_id,output_quantity,active").eq("active",true).order("name"),
-  supabaseClient.from("vineyard_inventory").select("id,item_name,unit,category").order("item_name")
+  barrelworksClient.from("vineyard_recipes").select("id,name,output_inventory_id,output_quantity,active").eq("active",true).order("name"),
+  barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,category").order("item_name")
  ]);
  if(recipeError||invError)return errorBox((recipeError||invError).message);
  const products=Object.fromEntries(inv.filter(x=>x.category==="Produkte").map(x=>[x.id,x]));
@@ -420,13 +320,13 @@ async function production(){
  const recipeIds=recipes.map(x=>x.id);
  let items=[];
  if(recipeIds.length){
-  const r=await supabaseClient.from("vineyard_recipe_items").select("recipe_id,inventory_id,quantity").in("recipe_id",recipeIds).order("created_at");
+  const r=await barrelworksClient.from("vineyard_recipe_items").select("recipe_id,inventory_id,quantity").in("recipe_id",recipeIds).order("created_at");
   if(r.error)return errorBox(r.error.message);
   items=r.data||[];
  }
  const byRecipe={};
  asArray(items).forEach(x=>(byRecipe[x.recipe_id]??=[]).push(x));
- const {data:lastProductionRows=[]}=await supabaseClient.from("vineyard_inventory_movements").select("inventory_id,delta,reason,created_at").gt("delta",0).like("reason","Produktion:%").order("created_at",{ascending:false}).limit(1);
+ const {data:lastProductionRows=[]}=await barrelworksClient.from("vineyard_inventory_movements").select("inventory_id,delta,reason,created_at").gt("delta",0).like("reason","Produktion:%").order("created_at",{ascending:false}).limit(1);
  const lastProduction=lastProductionRows[0];
  const lastProduct=lastProduction?inv.find(x=>x.id===lastProduction.inventory_id):null;
  const lastProductionPanel='<div class="productioningredientswrap" style="margin-top:18px"><div class="eyebrow">PRODUKTIONSVERLAUF</div><h3>Letzte Produktion</h3>'+(lastProduction&&lastProduct?'<div class="productioningredient"><div><b>'+esc(lastProduct.item_name)+'</b><small>'+esc(new Date(lastProduction.created_at).toLocaleString("de-DE"))+'</small></div><strong>+'+Number(lastProduction.delta).toLocaleString("de-DE",{maximumFractionDigits:6})+' '+esc(lastProduct.unit||"")+'</strong></div>':'<p class="muted">Noch keine Produktion gebucht.</p>')+'</div>';
@@ -460,7 +360,7 @@ async function production(){
 }
 
 async function trades(filter="all"){
- const {data:rows=[],error}=await supabaseClient.from("vineyard_trades").select("*").order("created_at",{ascending:false});
+ const {data:rows=[],error}=await barrelworksClient.from("vineyard_trades").select("*").order("created_at",{ascending:false});
  if(error)return errorBox(error.message);
  const purchases=rows.filter(x=>x.trade_type==="Einkauf");
  const sales=rows.filter(x=>x.trade_type==="Verkauf");
@@ -485,11 +385,11 @@ async function appointments(){
 }
 async function commissions(){
  const [{data:employees=[],error:ee},{data:orders=[],error:oe},{data:invoices=[],error:ie},{data:trades=[],error:te},{data:payouts=[],error:pe}]=await Promise.all([
-  supabaseClient.from("vineyard_profiles").select("user_id,display_name,role_key,active").eq("active",true),
-  supabaseClient.from("vineyard_orders").select("completed_by,employee_id,commission_amount").in("status",["Bestellung abgeschlossen","Lieferung abgeschlossen"]),
-  supabaseClient.from("vineyard_invoices").select("employee_id,commission_amount").gt("commission_amount",0).neq("status","Storniert"),
-  supabaseClient.from("vineyard_trades").select("employee_id,commission_amount").eq("trade_type","Verkauf").gt("commission_amount",0),
-  supabaseClient.from("vineyard_commission_payouts").select("employee_id,amount,paid_at")
+  barrelworksClient.from("vineyard_profiles").select("user_id,display_name,role_key,active").eq("active",true),
+  barrelworksClient.from("vineyard_orders").select("completed_by,employee_id,commission_amount").in("status",["Bestellung abgeschlossen","Lieferung abgeschlossen"]),
+  barrelworksClient.from("vineyard_invoices").select("employee_id,commission_amount").gt("commission_amount",0).neq("status","Storniert"),
+  barrelworksClient.from("vineyard_trades").select("employee_id,commission_amount").eq("trade_type","Verkauf").gt("commission_amount",0),
+  barrelworksClient.from("vineyard_commission_payouts").select("employee_id,amount,paid_at")
  ]);
  if(ee||oe||ie||te||pe)return errorBox((ee||oe||ie||te||pe).message);
  const rankMap={master:12,familienvogt:11,familienrat:10,geschaeftsfuehrer:9,vertrauensmitglied:8,verwaltung:7,lager:6,winzer:5,winzerlehrling:4,kasse:3,kellerhelfer:2,mitarbeiter:1};
@@ -510,7 +410,7 @@ async function commissions(){
 }
 
 async function family(){
- const {data,error}=await supabaseClient.rpc("vineyard_family_overview");
+ const {data,error}=await barrelworksClient.rpc("vineyard_family_overview");
  if(error)return errorBox(error.message);
  const state=data||{},settings=asArray(state.settings),entries=asArray(state.entries);
  const saloon=settings.find(x=>x.company_key==="saloon")||{},kebab=settings.find(x=>x.company_key==="kebab")||{};
@@ -536,7 +436,7 @@ async function family(){
 }
 
 async function cash(){
- const {data:rows=[],error}=await supabaseClient.from("vineyard_cashbook").select("*").order("created_at",{ascending:false});
+ const {data:rows=[],error}=await barrelworksClient.from("vineyard_cashbook").select("*").order("created_at",{ascending:false});
  if(error)return errorBox(error.message);
  const visibleRows=rows||[];
  const balance=visibleRows.reduce((s,x)=>s+(x.kind==="in"?1:-1)*Number(x.amount||0),0);
@@ -551,8 +451,8 @@ async function cash(){
 async function employees(){
  const rankOrder={winzerlehrling:10,kellerhelfer:20,mitarbeiter:30,kasse:40,winzer:50,lager:60,vertrauensmitglied:70,verwaltung:80,geschaeftsfuehrer:90,familienrat:100,familienvogt:110,master:120};
  const [{data:emps=[]},{data:roles=[]}]=await Promise.all([
-  supabaseClient.from("vineyard_profiles").select("user_id,display_name,role_key,active,phone,vineyard_roles:role_key(label)").eq("active",true).order("display_name"),
-  supabaseClient.from("vineyard_roles").select("key,label,permissions").order("key")
+  barrelworksClient.from("vineyard_profiles").select("user_id,display_name,role_key,active,phone,vineyard_roles:role_key(label)").eq("active",true).order("display_name"),
+  barrelworksClient.from("vineyard_roles").select("key,label,permissions").order("key")
  ]);
  emps.sort((a,b)=>{const ar=a.role_key==="admin"?10000:(rankOrder[a.role_key]??9990);const br=b.role_key==="admin"?10000:(rankOrder[b.role_key]??9990);return ar-br||String(a.display_name||"").localeCompare(String(b.display_name||""));});
  return intro("TEAM","Mitarbeiter","Mitarbeiter werden mit Namen und Rolle geführt. Die Rechte richten sich nach der jeweiligen Rolle.",can("employees_edit")?"newemployee":null,can("employees_edit")?"+ Mitarbeiter":null)+
@@ -635,7 +535,7 @@ function bindInventoryRows(){
   const id=select.dataset.ownerCustomer,ownerId=select.value||null;
   try{
    if(!canManageCatalog())throw new Error("Du darfst Produktzuordnungen nicht ändern.");
-   const {data:savedOwner,error}=await supabaseClient.from("vineyard_inventory").update({owner_customer_id:ownerId,updated_at:new Date().toISOString(),updated_by:profile?.user_id||null}).eq("id",id).select("id,owner_customer_id").single();
+   const {data:savedOwner,error}=await barrelworksClient.from("vineyard_inventory").update({owner_customer_id:ownerId,updated_at:new Date().toISOString(),updated_by:profile?.user_id||null}).eq("id",id).select("id,owner_customer_id").single();
    if(error)throw error;
    if(!savedOwner||String(savedOwner.id)!==String(id)||String(savedOwner.owner_customer_id||"")!==String(ownerId||""))throw new Error("Die Unternehmenszuordnung wurde nicht in der Datenbank gespeichert. Bitte Berechtigungen prüfen.");
    const ownerName=ownerId?select.options[select.selectedIndex]?.text||"Unternehmen":"";
@@ -651,7 +551,7 @@ function bindInventoryRows(){
   try{
    if(!canManageCatalog())throw new Error("Du darfst Produkte nicht ändern.");
    const next=b.dataset.branded!=="true";
-   const {error}=await supabaseClient.from("vineyard_inventory").update({is_branded:next,updated_at:new Date().toISOString(),updated_by:profile?.user_id||null}).eq("id",b.dataset.toggleBranded).eq("category","Produkte");
+   const {error}=await barrelworksClient.from("vineyard_inventory").update({is_branded:next,updated_at:new Date().toISOString(),updated_by:profile?.user_id||null}).eq("id",b.dataset.toggleBranded).eq("category","Produkte");
    if(error)throw error;
    await auditLog(next?"Produkt als gebrandet markiert":"Branding-Markierung entfernt","inventory",b.dataset.toggleBranded,{is_branded:next});
    await render();
@@ -675,9 +575,9 @@ function bindInventoryRows(){
 }
 async function toggleAvailability(id,current){
  if(!canManageCatalog())throw new Error("Du darfst die Verfügbarkeit nicht ändern.");
- const {data:item}=await supabaseClient.from("vineyard_inventory").select("item_name,quantity,is_available").eq("id",id).maybeSingle();
+ const {data:item}=await barrelworksClient.from("vineyard_inventory").select("item_name,quantity,is_available").eq("id",id).maybeSingle();
  const next=!current;
- const {data,error}=await supabaseClient.rpc("vineyard_set_product_availability",{p_inventory_id:id,p_is_available:next});
+ const {data,error}=await barrelworksClient.rpc("vineyard_set_product_availability",{p_inventory_id:id,p_is_available:next});
  if(error)throw error;
  if(!data||data.is_available!==next)throw new Error("Die Datenbank hat die Änderung nicht bestätigt.");
  await auditLog(next?"Produkt verfügbar gemacht":"Produkt nicht verfügbar","inventory",id,{item_name:item?.item_name||"Produkt",old_available:current,new_available:next});
@@ -752,11 +652,11 @@ function bind(){
    const id=recipeEl?.value,batches=Number(batchEl?.value)||0;
    if(!id)return;
    const [rr,ir]=await Promise.all([
-    supabaseClient.from("vineyard_recipes").select("id,name,output_inventory_id,output_quantity").eq("id",id).single(),
-    supabaseClient.from("vineyard_recipe_items").select("inventory_id,quantity,vineyard_inventory:inventory_id(item_name,unit)").eq("recipe_id",id).order("created_at")
+    barrelworksClient.from("vineyard_recipes").select("id,name,output_inventory_id,output_quantity").eq("id",id).single(),
+    barrelworksClient.from("vineyard_recipe_items").select("inventory_id,quantity,vineyard_inventory:inventory_id(item_name,unit)").eq("recipe_id",id).order("created_at")
    ]);
    if(rr.error||ir.error)return;
-   const rec=rr.data; const product=(await supabaseClient.from("vineyard_inventory").select("item_name,unit").eq("id",rec.output_inventory_id).single()).data;
+   const rec=rr.data; const product=(await barrelworksClient.from("vineyard_inventory").select("item_name,unit").eq("id",rec.output_inventory_id).single()).data;
    if(outName)outName.textContent=product?.item_name||"";
    if(outQty)outQty.textContent=(Number(rec.output_quantity||1)*batches).toLocaleString("de-DE",{maximumFractionDigits:6})+" "+(product?.unit||"")+" hergestellt";
    if(ingEl)ingEl.innerHTML=(ir.data||[]).map(x=>'<div class="productioningredient"><div><b>'+esc(x.vineyard_inventory?.item_name||"Unbekannte Zutat")+'</b><small>'+esc(x.vineyard_inventory?.unit||"")+'</small></div><strong>'+(Number(x.quantity)*batches).toLocaleString("de-DE",{maximumFractionDigits:6})+' '+esc(x.vineyard_inventory?.unit||"")+'</strong></div>').join("")||'<p class="muted">Keine Zutaten hinterlegt.</p>';
@@ -770,7 +670,7 @@ function bind(){
     if(!Number.isFinite(batches)||batches<=0)throw Error("Die Menge muss größer als 0 sein.");
     const selectedRecipeId=recipeEl.value;
     if(!selectedRecipeId)throw Error("Bitte wähle zuerst ein Rezept aus.");
-    const r=await supabaseClient.rpc("vineyard_produce_recipe",{p_recipe_id:selectedRecipeId,p_batches:batches});
+    const r=await barrelworksClient.rpc("vineyard_produce_recipe",{p_recipe_id:selectedRecipeId,p_batches:batches});
     if(r.error)throw r.error;
     await auditLog("Produktion gebucht","production",selectedRecipeId,{recipe_id:selectedRecipeId,batches});
     alert("Produktion wurde gebucht.");
@@ -779,7 +679,7 @@ function bind(){
    }catch(err){alert(err.message||String(err));book.disabled=false}
   });
  }
- $("#q")?.addEventListener("input",async e=>{const [{data=[]},{data:customers=[]}]=await Promise.all([supabaseClient.from("vineyard_inventory").select("*").order("category").order("item_name"),supabaseClient.from("vineyard_customers").select("id,name,active").order("name")]);const q=e.target.value.toLowerCase();$("#inventoryRows").innerHTML=inventoryRows(data.filter(x=>(x.item_name+" "+x.category+" "+x.unit+" "+(customers.find(c=>String(c.id)===String(x.owner_customer_id))?.name||"")).toLowerCase().includes(q)),customers);bindInventoryRows()});
+ $("#q")?.addEventListener("input",async e=>{const [{data=[]},{data:customers=[]}]=await Promise.all([barrelworksClient.from("vineyard_inventory").select("*").order("category").order("item_name"),barrelworksClient.from("vineyard_customers").select("id,name,active").order("name")]);const q=e.target.value.toLowerCase();$("#inventoryRows").innerHTML=inventoryRows(data.filter(x=>(x.item_name+" "+x.category+" "+x.unit+" "+(customers.find(c=>String(c.id)===String(x.owner_customer_id))?.name||"")).toLowerCase().includes(q)),customers);bindInventoryRows()});
  $$("[data-stock]").forEach(b=>b.onclick=()=>stockModal(b.dataset.stock));
  bindInventoryRows();
  $$("[data-edit-recipe]").forEach(b=>b.onclick=()=>recipeModal(b.dataset.editRecipe));
@@ -792,22 +692,22 @@ function bind(){
  $$("[data-family-percent-save]").forEach(b=>b.onclick=async()=>{
   const key=b.dataset.familyPercentSave,input=document.querySelector('[data-family-percent="'+key+'"]'),percent=Number(input?.value);
   if(!Number.isFinite(percent)||percent<0||percent>100){alert("Der Prozentsatz muss zwischen 0 und 100 liegen.");return;}
-  b.disabled=true;try{const r=await supabaseClient.rpc("vineyard_family_set_percent",{p_company_key:key,p_percent:percent});if(r.error)throw r.error;await auditLog("Familienbeitragssatz geändert","family",key,{percent});await render();}catch(err){alert(err.message||String(err));b.disabled=false;}
+  b.disabled=true;try{const r=await barrelworksClient.rpc("vineyard_family_set_percent",{p_company_key:key,p_percent:percent});if(r.error)throw r.error;await auditLog("Familienbeitragssatz geändert","family",key,{percent});await render();}catch(err){alert(err.message||String(err));b.disabled=false;}
  });
  $$("[data-family-report]").forEach(b=>b.onclick=async()=>{
   const input=$("#familyKebabBalance"),balance=Number(input?.value);
   if(!Number.isFinite(balance)||balance<0){alert("Bitte einen gültigen Kontostand ab 0 eintragen.");return;}
-  b.disabled=true;try{const r=await supabaseClient.rpc("vineyard_family_save_report",{p_balance:balance});if(r.error)throw r.error;await auditLog("Unternehmenskontostand gemeldet","family","kebab",{balance});await render();}catch(err){alert(err.message||String(err));b.disabled=false;}
+  b.disabled=true;try{const r=await barrelworksClient.rpc("vineyard_family_save_report",{p_balance:balance});if(r.error)throw r.error;await auditLog("Unternehmenskontostand gemeldet","family","kebab",{balance});await render();}catch(err){alert(err.message||String(err));b.disabled=false;}
  });
  $$("[data-family-deposit]").forEach(b=>b.onclick=async()=>{
   const key=b.dataset.familyDeposit,select=document.querySelector('[data-family-destination="'+key+'"]'),account=select?.value||"Familienkonto";
   if(!confirm("Den berechneten Familienbeitrag für "+(key==="saloon"?"Donnerfaust Barrelworks":"Donnerfaust Kebab")+" auf das "+account+" buchen?"))return;
-  b.disabled=true;try{const r=await supabaseClient.rpc("vineyard_family_deposit",{p_company_key:key,p_destination_account:account});if(r.error)throw r.error;await auditLog("Familienbeitrag eingezahlt","family",r.data?.id||null,{company_key:key,amount:r.data?.amount,destination_account:account,balance_snapshot:r.data?.balance_snapshot,percent:r.data?.percent});alert("Familienbeitrag von "+money(r.data?.amount)+" wurde eingetragen.");await render();}catch(err){alert(err.message||String(err));b.disabled=false;}
+  b.disabled=true;try{const r=await barrelworksClient.rpc("vineyard_family_deposit",{p_company_key:key,p_destination_account:account});if(r.error)throw r.error;await auditLog("Familienbeitrag eingezahlt","family",r.data?.id||null,{company_key:key,amount:r.data?.amount,destination_account:account,balance_snapshot:r.data?.balance_snapshot,percent:r.data?.percent});alert("Familienbeitrag von "+money(r.data?.amount)+" wurde eingetragen.");await render();}catch(err){alert(err.message||String(err));b.disabled=false;}
  });
  $$("[data-family-withdraw]").forEach(b=>b.onclick=()=>{
   modal("Auszahlung aus der Familienkasse",selectField("Konto","account",[{value:"Familienkonto",label:"Familienkonto"},{value:"Unternehmenskonto",label:"Unternehmenskonto"}],"Familienkonto")+field("Betrag ($)","amount","number","",true)+field("Verwendungszweck","note","text","",true),async v=>{
    const amount=Number(v.amount);if(!Number.isFinite(amount)||amount<=0)throw Error("Der Betrag muss größer als 0 sein.");
-   const r=await supabaseClient.rpc("vineyard_family_withdraw",{p_amount:amount,p_account:v.account,p_note:v.note||""});if(r.error)throw r.error;
+   const r=await barrelworksClient.rpc("vineyard_family_withdraw",{p_amount:amount,p_account:v.account,p_note:v.note||""});if(r.error)throw r.error;
    await auditLog("Familienkassen-Auszahlung","family",r.data,{amount,account:v.account,note:v.note||""});
   });
  });
@@ -818,9 +718,9 @@ function bind(){
  $$("[data-delete-invoice]").forEach(b=>b.onclick=()=>deleteInvoice(b.dataset.deleteInvoice));
  // Der Details-Button wird zentral per Event-Delegation behandelt (auch nach erneutem Rendern).
   $$("[data-view-order]").forEach(b=>b.onclick=()=>orderModal(b.dataset.viewOrder));
- $$("[data-save-order-customer]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy==="1")return;const id=b.dataset.saveOrderCustomer,select=document.querySelector('[data-order-customer="'+id+'"]');if(!select)return;b.dataset.busy="1";b.disabled=true;try{const {error}=await supabaseClient.rpc("vineyard_assign_order_customer",{p_order_id:id,p_customer_id:select.value||null});if(error)throw error;alert("Kunde zugeordnet; Rabatt und Bestellwert wurden aktualisiert.");await render()}catch(err){alert(err.message||String(err))}finally{b.dataset.busy="0";if(b.isConnected)b.disabled=false}});
+ $$("[data-save-order-customer]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy==="1")return;const id=b.dataset.saveOrderCustomer,select=document.querySelector('[data-order-customer="'+id+'"]');if(!select)return;b.dataset.busy="1";b.disabled=true;try{const {error}=await barrelworksClient.rpc("vineyard_assign_order_customer",{p_order_id:id,p_customer_id:select.value||null});if(error)throw error;alert("Kunde zugeordnet; Rabatt und Bestellwert wurden aktualisiert.");await render()}catch(err){alert(err.message||String(err))}finally{b.dataset.busy="0";if(b.isConnected)b.disabled=false}});
  $$("[data-order-status]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy==="1")return;b.dataset.busy="1";b.disabled=true;try{const parts=b.dataset.orderStatus.split("|");if(parts.length!==2||!parts[0]||!parts[1])throw Error("Ungültige Bestellaktion.");await updateOrderStatus(parts[0],parts[1]);}catch(err){console.error("Bestellung aktualisieren:",err);alert(err?.message||String(err));}finally{b.dataset.busy="0";if(b.isConnected)b.disabled=false;}});
- $$("[data-delete-order]").forEach(b=>b.onclick=()=>deleteOrder(b.dataset.deleteOrder)); $$("[data-pay-commission]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy==="1")return;const paymentSource=await new Promise(resolve=>{const root=$("#modalroot");root.innerHTML='<div class="modalback"><div class="modal"><div class="modalhead"><b>Auszahlung verbuchen</b><button type="button" id="commission-source-x">×</button></div><form id="commission-source-form"><label>Auszahlung erfolgt über<select name="payment_source" required><option value="Kasse">Kasse – vom Kassenbestand abziehen</option><option value="Privat">Privat – Kassenbestand bleibt unverändert</option></select></label><div class="actions"><button type="button" class="btn outline" id="commission-source-cancel">Abbrechen</button><button class="btn primary">Weiter</button></div></form></div></div>';const close=()=>{root.innerHTML="";resolve(null)};$("#commission-source-x").onclick=$("#commission-source-cancel").onclick=close;$("#commission-source-form").onsubmit=e=>{e.preventDefault();const value=new FormData(e.target).get("payment_source");root.innerHTML="";resolve(value)}});if(!paymentSource)return;if(!confirm("Provision vollständig als "+paymentSource+" ausgezahlt markieren?"+(paymentSource==="Kasse"?"\n\nDer Betrag wird als Kassenausgabe verbucht.":"\n\nDer Kassenbestand bleibt unverändert.")))return;b.dataset.busy="1";b.disabled=true;try{const r=await supabaseClient.rpc("vineyard_pay_commission",{p_employee_id:b.dataset.payCommission,p_payment_source:paymentSource});if(r.error)throw r.error;alert("Provision von "+money(r.data)+" wurde als "+paymentSource+" ausgezahlt verbucht.");await render()}catch(err){alert(err.message||String(err));b.dataset.busy="";b.disabled=false}});
+ $$("[data-delete-order]").forEach(b=>b.onclick=()=>deleteOrder(b.dataset.deleteOrder)); $$("[data-pay-commission]").forEach(b=>b.onclick=async()=>{if(b.dataset.busy==="1")return;const paymentSource=await new Promise(resolve=>{const root=$("#modalroot");root.innerHTML='<div class="modalback"><div class="modal"><div class="modalhead"><b>Auszahlung verbuchen</b><button type="button" id="commission-source-x">×</button></div><form id="commission-source-form"><label>Auszahlung erfolgt über<select name="payment_source" required><option value="Kasse">Kasse – vom Kassenbestand abziehen</option><option value="Privat">Privat – Kassenbestand bleibt unverändert</option></select></label><div class="actions"><button type="button" class="btn outline" id="commission-source-cancel">Abbrechen</button><button class="btn primary">Weiter</button></div></form></div></div>';const close=()=>{root.innerHTML="";resolve(null)};$("#commission-source-x").onclick=$("#commission-source-cancel").onclick=close;$("#commission-source-form").onsubmit=e=>{e.preventDefault();const value=new FormData(e.target).get("payment_source");root.innerHTML="";resolve(value)}});if(!paymentSource)return;if(!confirm("Provision vollständig als "+paymentSource+" ausgezahlt markieren?"+(paymentSource==="Kasse"?"\n\nDer Betrag wird als Kassenausgabe verbucht.":"\n\nDer Kassenbestand bleibt unverändert.")))return;b.dataset.busy="1";b.disabled=true;try{const r=await barrelworksClient.rpc("vineyard_pay_commission",{p_employee_id:b.dataset.payCommission,p_payment_source:paymentSource});if(r.error)throw r.error;alert("Provision von "+money(r.data)+" wurde als "+paymentSource+" ausgezahlt verbucht.");await render()}catch(err){alert(err.message||String(err));b.dataset.busy="";b.disabled=false}});
 
 }
 async function action(a,actionButton){
@@ -861,10 +761,10 @@ function productStar(item){return item?.owner_customer_id?"★ ":"";}
 
 async function itemModal(id){
   if(!canManageCatalog())throw Error("Du darfst keine Lagerartikel anlegen oder Stammdaten bearbeiten.");
- const {data:customers=[],error:customerError}=await supabaseClient.from("vineyard_customers").select("id,name,active").order("name");
+ const {data:customers=[],error:customerError}=await barrelworksClient.from("vineyard_customers").select("id,name,active").order("name");
  if(customerError)throw customerError;
  let item=null;
- if(id){const {data,error}=await supabaseClient.from("vineyard_inventory").select("*").eq("id",id).single();if(error)throw error;item=data}
+ if(id){const {data,error}=await barrelworksClient.from("vineyard_inventory").select("*").eq("id",id).single();if(error)throw error;item=data}
  const cat=item?.category||"Produkte";
  const customerOptions=[{value:"",label:"Kein Unternehmen"},...customers.filter(c=>c.active||String(c.id)===String(item?.owner_customer_id||"")).map(c=>({value:c.id,label:c.name}))];
  $("#modalroot").innerHTML='<div class="modalback"><div class="modal"><div class="modalhead"><b>'+(id?"Lagerartikel bearbeiten":"Neuer Lagerartikel")+'</b><button id="x">×</button></div><form id="mf">'+
@@ -901,7 +801,7 @@ async function itemModal(id){
     if(ingredient&&!Number.isFinite(purchase_price))throw Error("Bitte einen gültigen Einkaufspreis angeben.");
     const patch={item_name:v.item_name.trim(),category:v.category,unit:v.unit.trim(),quantity:Number(v.quantity)||0,min_stock:Number(v.min_stock)||0,purchase_price,sale_price,owner_customer_id:(v.owner_customer_id||null),updated_at:new Date().toISOString(),updated_by:profile?.user_id||null};
     if(!id&&!ingredient)patch.is_available=true;
-    const r=id?await supabaseClient.from("vineyard_inventory").update(patch).eq("id",id):await supabaseClient.from("vineyard_inventory").insert(patch);
+    const r=id?await barrelworksClient.from("vineyard_inventory").update(patch).eq("id",id):await barrelworksClient.from("vineyard_inventory").insert(patch);
     if(r.error)throw r.error;
     const changed={};if(item){for(const key of ["item_name","category","unit","quantity","min_stock","purchase_price","sale_price","owner_customer_id","is_available","is_branded"]){const before=item[key]??null;const after=patch[key]??null;if(String(before??"")!==String(after??""))changed[key]={before,after};}}
     await auditLog(id?"Lagerartikel geändert":"Lagerartikel angelegt","inventory",id||v.item_name,{item_name:patch.item_name,category:patch.category,unit:patch.unit,changes:changed,old_quantity:item?.quantity??null,new_quantity:patch.quantity,old_owner_customer_id:item?.owner_customer_id??null,old_owner_name:customers.find(x=>String(x.id)===String(item?.owner_customer_id||""))?.name||"Kein Unternehmen",new_owner_customer_id:patch.owner_customer_id,new_owner_name:customers.find(x=>String(x.id)===String(patch.owner_customer_id||""))?.name||"Kein Unternehmen",old_available:item?.is_available??null,new_available:item?.is_available??patch.is_available});
@@ -912,11 +812,11 @@ async function itemModal(id){
 async function recipeModal(id){
   if(!canManageRecipes())throw Error("Nur Familienoberhaupt und Familienvogt dürfen Rezepte erstellen oder bearbeiten.");
  const [{data:ingredients=[]},{data:products=[]},recipeResult,itemsResult,{data:customers=[],error:customerError}]=await Promise.all([
-  supabaseClient.from("vineyard_inventory").select("id,item_name,unit,category").order("item_name"),
-  supabaseClient.from("vineyard_inventory").select("id,item_name,unit,category,owner_customer_id").eq("category","Produkte").order("item_name"),
-  id?supabaseClient.from("vineyard_recipes").select("*").eq("id",id).single():Promise.resolve({data:null}),
-  id?supabaseClient.from("vineyard_recipe_items").select("inventory_id,quantity").eq("recipe_id",id).order("created_at"):Promise.resolve({data:[]}),
-  supabaseClient.from("vineyard_customers").select("id,name,active").order("name")
+  barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,category").order("item_name"),
+  barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,category,owner_customer_id").eq("category","Produkte").order("item_name"),
+  id?barrelworksClient.from("vineyard_recipes").select("*").eq("id",id).single():Promise.resolve({data:null}),
+  id?barrelworksClient.from("vineyard_recipe_items").select("inventory_id,quantity").eq("recipe_id",id).order("created_at"):Promise.resolve({data:[]}),
+  barrelworksClient.from("vineyard_customers").select("id,name,active").order("name")
  ]);
  const recipe=recipeResult.data, existing=itemsResult.data||[];
  if(customerError)throw customerError;
@@ -984,11 +884,11 @@ async function recipeModal(id){
    if(new Set(payload.map(x=>x.inventory_id)).size!==payload.length)throw Error("Eine Zutat darf pro Rezept nur einmal vorkommen.");
 
    const ownerId=e.target.output_owner_customer_id.value||null;
-   const ownerUpdate=await supabaseClient.from("vineyard_inventory").update({owner_customer_id:ownerId,updated_at:new Date().toISOString(),updated_by:profile?.user_id||null}).eq("id",output_inventory_id).select("id,owner_customer_id").single();
+   const ownerUpdate=await barrelworksClient.from("vineyard_inventory").update({owner_customer_id:ownerId,updated_at:new Date().toISOString(),updated_by:profile?.user_id||null}).eq("id",output_inventory_id).select("id,owner_customer_id").single();
    if(ownerUpdate.error)throw ownerUpdate.error;
    if(!ownerUpdate.data||String(ownerUpdate.data.owner_customer_id||"")!==String(ownerId||""))throw Error("Unternehmen/Kunde konnte nicht am Produkt gespeichert werden.");
 
-   const r=await supabaseClient.rpc("vineyard_save_recipe",{
+   const r=await barrelworksClient.rpc("vineyard_save_recipe",{
     p_recipe_id:id||null,
     p_name:product.item_name,
     p_description:"",
@@ -1007,7 +907,7 @@ async function recipeModal(id){
 async function deleteRecipe(id){
   if(!canManageRecipes())throw Error("Nur Familienoberhaupt und Familienvogt dürfen Rezepte löschen.");
  if(!confirm("Dieses Rezept wirklich löschen?"))return;
- const r=await supabaseClient.rpc("vineyard_delete_recipe",{p_recipe_id:id});
+ const r=await barrelworksClient.rpc("vineyard_delete_recipe",{p_recipe_id:id});
  if(r.error)return alert(r.error.message);
  await auditLog("Rezept gelöscht","recipe",id,{});
  await render();
@@ -1015,10 +915,10 @@ async function deleteRecipe(id){
 async function invoiceModal(id){
  $("#modalroot").innerHTML='<div class="modalback"><div class="modal"><div class="modalhead"><b>Rechnung wird vorbereitet</b></div><p class="muted">Lagerartikel und Mitarbeiter werden geladen…</p></div></div>';
  const [{data:inventory=[],error},{data:existingInvoice},{data:employees=[],error:ee},{data:customerRows=[],error:ce}]=await Promise.all([
-  supabaseClient.from("vineyard_inventory").select("id,item_name,unit,category,purchase_price,sale_price,is_available,owner_customer_id").order("category").order("item_name"),
-  id?supabaseClient.from("vineyard_invoices").select("id,invoice_type,partner_name,status,employee_id,commission_rate,commission_amount,customer_id").eq("id",id).single():Promise.resolve({data:null}),
-  supabaseClient.rpc("vineyard_order_employees"),
-  supabaseClient.from("vineyard_customers").select("id,name,discount_percent,active").order("name")
+  barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,category,purchase_price,sale_price,is_available,owner_customer_id").order("category").order("item_name"),
+  id?barrelworksClient.from("vineyard_invoices").select("id,invoice_type,partner_name,status,employee_id,commission_rate,commission_amount,customer_id").eq("id",id).single():Promise.resolve({data:null}),
+  barrelworksClient.rpc("vineyard_order_employees"),
+  barrelworksClient.from("vineyard_customers").select("id,name,discount_percent,active").order("name")
  ]);
  if(error)throw error;
  if(ee)throw ee;
@@ -1031,7 +931,7 @@ async function invoiceModal(id){
  ];
  let existingItems=[];
  if(id){
-  const {data:its,error:ie}=await supabaseClient.from("vineyard_invoice_items").select("inventory_id,quantity,unit_price").eq("invoice_id",id).order("created_at");
+  const {data:its,error:ie}=await barrelworksClient.from("vineyard_invoice_items").select("inventory_id,quantity,unit_price").eq("invoice_id",id).order("created_at");
   if(ie)throw ie;
   existingItems=its||[];
  }
@@ -1094,10 +994,9 @@ async function invoiceModal(id){
    if(!partner)throw Error("Bitte einen Handelspartner angeben.");
    const rate=commissionRate(typeEl.value);
    if(rate&&!employeeEl.value)throw Error("Für Verkaufsrechnungen muss ein Mitarbeiter ausgewählt werden.");
-   const r=await supabaseClient.rpc("vineyard_save_invoice",{p_invoice_id:id||null,p_type:typeEl.value,p_partner_name:partner,p_status:statusEl.value,p_employee_id:employeeEl.value||null,p_items:rows});
+   const r=await barrelworksClient.rpc("vineyard_save_invoice",{p_invoice_id:id||null,p_type:typeEl.value,p_partner_name:partner,p_status:statusEl.value,p_employee_id:employeeEl.value||null,p_customer_id:customerEl.value||null,p_items:rows});
    if(r.error)throw r.error;
-   const savedInvoiceId=id||r.data?.id;
-   if(savedInvoiceId){const {error:customerSaveError}=await supabaseClient.from("vineyard_invoices").update({customer_id:customerEl.value||null}).eq("id",savedInvoiceId);if(customerSaveError)throw customerSaveError;}
+
    await auditLog(id?"Rechnung geändert":"Rechnung erstellt","invoice",id||null,{invoice_type:typeEl.value,partner_name:partner,status:statusEl.value,items:rows});
    close();await render();
   }catch(err){alert(err.message||String(err))}finally{b.disabled=false}
@@ -1105,38 +1004,38 @@ async function invoiceModal(id){
 }
 async function deleteItem(id){
   if(!canManageCatalog())throw Error("Du darfst keine Lagerartikel löschen.");
- const {data:item,error:readError}=await supabaseClient.from("vineyard_inventory").select("id,item_name,category,quantity,unit,owner_customer_id,is_available").eq("id",id).maybeSingle();if(readError)throw readError;
+ const {data:item,error:readError}=await barrelworksClient.from("vineyard_inventory").select("id,item_name,category,quantity,unit,owner_customer_id,is_available").eq("id",id).maybeSingle();if(readError)throw readError;
  if(!confirm("Diesen Lagerartikel wirklich löschen? Zugehörige Rezepte werden dabei entfernt; historische Rechnungspositionen bleiben erhalten."))return;
- const {error}=await supabaseClient.rpc("vineyard_delete_inventory",{p_inventory_id:id});if(error)throw error;await auditLog("Lagerartikel gelöscht","inventory",id,{item_name:item?.item_name||"Unbekannt",category:item?.category||"",quantity:item?.quantity??null,unit:item?.unit||"",owner_customer_id:item?.owner_customer_id||null,is_available:item?.is_available??null});await render();
+ const {error}=await barrelworksClient.rpc("vineyard_delete_inventory",{p_inventory_id:id});if(error)throw error;await auditLog("Lagerartikel gelöscht","inventory",id,{item_name:item?.item_name||"Unbekannt",category:item?.category||"",quantity:item?.quantity??null,unit:item?.unit||"",owner_customer_id:item?.owner_customer_id||null,is_available:item?.is_available??null});await render();
 }
 async function deleteTrade(id){
- const {data:trade}=await supabaseClient.from("vineyard_trades").select("*").eq("id",id).maybeSingle();
+ const {data:trade}=await barrelworksClient.from("vineyard_trades").select("*").eq("id",id).maybeSingle();
  if(!confirm("Diesen Ein-/Verkauf wirklich löschen? Lagerbestand und Kassenbuchung werden dabei automatisch zurückgebucht."))return;
- const {error}=await supabaseClient.rpc("vineyard_delete_trade",{p_trade_id:id});
+ const {error}=await barrelworksClient.rpc("vineyard_delete_trade",{p_trade_id:id});
  if(error)throw error;
  await auditLog("Ein-/Verkauf gelöscht","trade",id,{trade_type:trade?.trade_type||trade?.kind||"",inventory_id:trade?.inventory_id||null,quantity:trade?.quantity??null,total:trade?.total??trade?.amount??null,employee_id:trade?.employee_id||null,customer_id:trade?.customer_id||null});
  await render();
 }
 async function deleteCash(id){
- const {data:cash}=await supabaseClient.from("vineyard_cashbook").select("kind,category,amount,description,created_by").eq("id",id).maybeSingle();
+ const {data:cash}=await barrelworksClient.from("vineyard_cashbook").select("kind,category,amount,description,created_by").eq("id",id).maybeSingle();
  if(!confirm("Diese Kassenbuchung wirklich löschen?"))return;
- const {error}=await supabaseClient.from("vineyard_cashbook").delete().eq("id",id);if(error)throw error;
+ const {error}=await barrelworksClient.from("vineyard_cashbook").delete().eq("id",id);if(error)throw error;
  await auditLog("Kassenbuchung gelöscht","cashbook",id,{kind:cash?.kind||"",category:cash?.category||"",amount:cash?.amount??null,description:cash?.description||"",created_by:cash?.created_by||null});await render();
 }
 async function deleteInvoice(id){
- const {data:invoice}=await supabaseClient.from("vineyard_invoices").select("invoice_number,invoice_type,partner_name,status,total,employee_id").eq("id",id).maybeSingle();
+ const {data:invoice}=await barrelworksClient.from("vineyard_invoices").select("invoice_number,invoice_type,partner_name,status,total,employee_id").eq("id",id).maybeSingle();
  if(!confirm("Diese Rechnung wirklich löschen? Der öffentliche Rechnungslink funktioniert danach nicht mehr."))return;
- const {error}=await supabaseClient.rpc("vineyard_delete_invoice",{p_invoice_id:id});if(error)throw error;
+ const {error}=await barrelworksClient.rpc("vineyard_delete_invoice",{p_invoice_id:id});if(error)throw error;
  await auditLog("Rechnung gelöscht","invoice",id,{invoice_number:invoice?.invoice_number||"",invoice_type:invoice?.invoice_type||"",partner_name:invoice?.partner_name||"",status:invoice?.status||"",total:invoice?.total??null,employee_id:invoice?.employee_id||null});await render();
 }
 async function shareInvoice(id){
- const {data,error}=await supabaseClient.from("vineyard_invoices").select("invoice_number,share_token").eq("id",id).single();
+ const {data,error}=await barrelworksClient.from("vineyard_invoices").select("invoice_number,share_token").eq("id",id).single();
  if(error)throw error;
  const link=location.origin+location.pathname+"?rechnung="+encodeURIComponent(data.share_token);
  try{await navigator.clipboard.writeText(link);alert("Rechnungslink wurde kopiert.\n\n"+link)}catch(_){prompt("Rechnungslink:",link)}
 }
 async function publicInvoice(token){
- const {data,error}=await supabaseClient.rpc("vineyard_public_invoice",{p_share_token:token});
+ const {data,error}=await barrelworksClient.rpc("vineyard_public_invoice",{p_share_token:token});
  const invoice=data?.invoice;
  if(error||!invoice)return document.body.innerHTML='<div class="publicInvoice"><div class="publicInvoiceBox"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Rechnung nicht verfügbar</h1><p>Der Link ist ungültig oder die Rechnung wurde storniert.</p></div></div>';
  const items=Array.isArray(data.items)?data.items:[];
@@ -1145,8 +1044,8 @@ async function publicInvoice(token){
 }
 async function stockModal(id=null,mode=null){
  const [{data:items=[],error},{data:employees=[],error:employeeError}]=await Promise.all([
-  supabaseClient.from("vineyard_inventory").select("id,item_name,unit,quantity,category").order("category").order("item_name"),
-  supabaseClient.rpc("vineyard_order_employees")
+  barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,quantity,category").order("category").order("item_name"),
+  barrelworksClient.rpc("vineyard_order_employees")
  ]);
  if(error)throw error;
  if(employeeError)throw employeeError;
@@ -1169,9 +1068,9 @@ async function stockModal(id=null,mode=null){
   const reason="Mitarbeiter: "+employee.display_name+" · "+(v.reason||"Keine Bemerkung").trim();
   const delta=v.mode==="in"?amount:-amount;
   const oldQuantity=Number(item.quantity);
-  const {error}=await supabaseClient.rpc("vineyard_adjust_inventory",{p_inventory_id:v.inventory_id,p_delta:delta,p_reason:reason});
+  const {error}=await barrelworksClient.rpc("vineyard_adjust_inventory",{p_inventory_id:v.inventory_id,p_delta:delta,p_reason:reason});
   if(error)throw error;
-  const {data:updatedItem,error:stockReadError}=await supabaseClient.from("vineyard_inventory").select("quantity").eq("id",v.inventory_id).single();
+  const {data:updatedItem,error:stockReadError}=await barrelworksClient.from("vineyard_inventory").select("quantity").eq("id",v.inventory_id).single();
   if(stockReadError)throw stockReadError;
   const newQuantity=Number(updatedItem.quantity);
   await auditLog(v.mode==="in"?"Lagerzugang gebucht":"Lagerausgang gebucht","inventory",v.inventory_id,{item_name:item.item_name,quantity:amount,unit:item.unit,old_quantity:oldQuantity,new_quantity:newQuantity,delta,employee_id:employee.user_id,employee_name:employee.display_name,reason:(v.reason||"").trim()});
@@ -1180,10 +1079,10 @@ async function stockModal(id=null,mode=null){
 
 async function tradeModal(id,defaultType=null){
  const [{data:items=[],error:ie},{data:existing,error:te},{data:customerRows=[],error:ce},{data:employees=[],error:ee}]=await Promise.all([
-  supabaseClient.from("vineyard_inventory").select("id,item_name,unit,category,purchase_price,sale_price,quantity,is_available,owner_customer_id").order("category").order("item_name"),
-  id?supabaseClient.from("vineyard_trades").select("*").eq("id",id).single():Promise.resolve({data:null,error:null}),
-  supabaseClient.from("vineyard_customers").select("id,name,discount_percent,active").order("name"),
-  supabaseClient.rpc("vineyard_order_employees")
+  barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,category,purchase_price,sale_price,quantity,is_available,owner_customer_id").order("category").order("item_name"),
+  id?barrelworksClient.from("vineyard_trades").select("*").eq("id",id).single():Promise.resolve({data:null,error:null}),
+  barrelworksClient.from("vineyard_customers").select("id,name,discount_percent,active").order("name"),
+  barrelworksClient.rpc("vineyard_order_employees")
  ]);
  if(ie)throw ie;if(te)throw te;if(ce)throw ce;if(ee)throw ee;
  if(id&&!existing)throw Error("Handelsvorgang nicht gefunden.");
@@ -1243,18 +1142,12 @@ async function tradeModal(id,defaultType=null){
    const savedIds=[];
    for(const item of rows){
     const rpc=id?"vineyard_update_trade":"vineyard_create_trade";
-    const args=id?{p_trade_id:id,p_trade_type:typeEl.value,p_inventory_id:item.inventory_id,p_quantity:item.quantity}:{p_trade_type:typeEl.value,p_inventory_id:item.inventory_id,p_quantity:item.quantity};
-    const {data:tradeSaved,error}=await supabaseClient.rpc(rpc,args);if(error)throw error;
+    const args=id?{p_trade_id:id,p_trade_type:typeEl.value,p_inventory_id:item.inventory_id,p_quantity:item.quantity,p_employee_id:employeeId||null,p_customer_id:customerId}:{p_trade_type:typeEl.value,p_inventory_id:item.inventory_id,p_quantity:item.quantity,p_employee_id:employeeId||null,p_customer_id:customerId};
+    const {data:tradeSaved,error}=await barrelworksClient.rpc(rpc,args);if(error)throw error;
     const tradeId=id?(tradeSaved?.trade_id||id):(tradeSaved?.trade_id||tradeSaved?.id);
     if(!tradeId)throw Error("Der Handelsvorgang wurde gespeichert, aber die Rückgabe enthielt keine Vorgangsnummer.");
     savedIds.push(tradeId);
-    if(typeEl.value==="Verkauf"){
-     const {error:assignError}=await supabaseClient.rpc("vineyard_assign_trade_commission",{p_trade_id:tradeId,p_employee_id:employeeId,p_customer_id:customerId});
-     if(assignError)throw Error("Verkauf "+tradeId+" wurde gespeichert, aber die Provision konnte nicht zugeordnet werden: "+assignError.message);
-    }else if(id&&existing?.trade_type==="Verkauf"){
-     const {error:clearError}=await supabaseClient.from("vineyard_trades").update({employee_id:null,commission_rate:0,commission_amount:0,customer_id:null}).eq("id",id);
-     if(clearError)throw clearError;
-    }
+
    }
    await auditLog(id?"Ein-/Verkauf geändert":"Ein-/Verkauf gebucht","trade",savedIds[0]||null,{trade_type:typeEl.value,items:rows,trade_ids:savedIds});
    close();await render();
@@ -1262,7 +1155,7 @@ async function tradeModal(id,defaultType=null){
  };
 }
 async function customers(){
- const {data:rows=[],error}=await supabaseClient.from("vineyard_customers").select("*").order("name");
+ const {data:rows=[],error}=await barrelworksClient.from("vineyard_customers").select("*").order("name");
  if(error)return errorBox(error.message);
  const active=rows.filter(x=>x.active).length;
  return intro("STAMMKUNDEN","Kunden","Kunden verwalten und feste Rabatte für Lieferungen hinterlegen.",can("orders_manage")?"newcustomer":null,can("orders_manage")?"+ Kunde hinzufügen":null)+
@@ -1273,15 +1166,15 @@ async function customers(){
 }
 async function customerModal(id){
  let customer=null;
- if(id){const r=await supabaseClient.from("vineyard_customers").select("*").eq("id",id).single();if(r.error)throw r.error;customer=r.data}
+ if(id){const r=await barrelworksClient.from("vineyard_customers").select("*").eq("id",id).single();if(r.error)throw r.error;customer=r.data}
  modal(id?"Kunden bearbeiten":"Kunden anlegen",
  field("Kundenname","name","text",customer?.name||"",true)+
  field("Kundenrabatt (%)","discount_percent","number",customer?.discount_percent??0,true)+
  field("Notiz","notes","text",customer?.notes||""),
- async v=>{const discount=Number(v.discount_percent);if(!v.name.trim())throw Error("Bitte einen Kundennamen eingeben.");if(!Number.isFinite(discount)||discount<0||discount>100)throw Error("Der Rabatt muss zwischen 0 und 100 Prozent liegen.");const payload={name:v.name.trim(),discount_percent:discount,notes:(v.notes||"").trim(),updated_at:new Date().toISOString()};const r=id?await supabaseClient.from("vineyard_customers").update(payload).eq("id",id):await supabaseClient.from("vineyard_customers").insert(payload);if(r.error)throw r.error;await auditLog(id?"Kunde geändert":"Kunde angelegt","customer",id||null,{name:payload.name,discount_percent:discount})});
+ async v=>{const discount=Number(v.discount_percent);if(!v.name.trim())throw Error("Bitte einen Kundennamen eingeben.");if(!Number.isFinite(discount)||discount<0||discount>100)throw Error("Der Rabatt muss zwischen 0 und 100 Prozent liegen.");const payload={name:v.name.trim(),discount_percent:discount,notes:(v.notes||"").trim(),updated_at:new Date().toISOString()};const r=id?await barrelworksClient.from("vineyard_customers").update(payload).eq("id",id):await barrelworksClient.from("vineyard_customers").insert(payload);if(r.error)throw r.error;await auditLog(id?"Kunde geändert":"Kunde angelegt","customer",id||null,{name:payload.name,discount_percent:discount})});
 }
 async function toggleCustomer(id,active){
- const r=await supabaseClient.from("vineyard_customers").update({active:!active,updated_at:new Date().toISOString()}).eq("id",id);
+ const r=await barrelworksClient.from("vineyard_customers").update({active:!active,updated_at:new Date().toISOString()}).eq("id",id);
  if(r.error)throw r.error;
  await auditLog(!active?"Kunde aktiviert":"Kunde deaktiviert","customer",id,{active:!active});
  await render();
@@ -1289,11 +1182,11 @@ async function toggleCustomer(id,active){
 
 async function deleteCustomer(id){
  if(!id)throw Error("Kunde konnte nicht ermittelt werden.");
- const {data:customer,error:readError}=await supabaseClient.from("vineyard_customers").select("id,name").eq("id",id).single();
+ const {data:customer,error:readError}=await barrelworksClient.from("vineyard_customers").select("id,name").eq("id",id).single();
  if(readError)throw readError;
  const confirmed=window.confirm("Möchtest du den Kunden „"+customer.name+"“ wirklich endgültig löschen? Diese Aktion kann nicht rückgängig gemacht werden. Kunden, die bereits in Bestellungen oder Handelsvorgängen verwendet wurden, bleiben zum Schutz der Geschäftshistorie erhalten.");
  if(!confirmed)return;
- const {error}=await supabaseClient.from("vineyard_customers").delete().eq("id",id);
+ const {error}=await barrelworksClient.from("vineyard_customers").delete().eq("id",id);
  if(error){
   const message=String(error.message||"");
   if(/foreign key|violates.*constraint|referenced/i.test(message)){
@@ -1309,9 +1202,9 @@ async function deleteCustomer(id){
 }
 async function deliveryModal(){
  const [{data:employees=[],error:ee},{data:products=[],error:ie},{data:customersList=[],error:ce}]=await Promise.all([
-  supabaseClient.rpc("vineyard_order_employees"),
-  supabaseClient.from("vineyard_inventory").select("id,item_name,unit,quantity,sale_price,owner_customer_id").eq("category","Produkte").order("item_name"),
-  supabaseClient.from("vineyard_customers").select("id,name,discount_percent").eq("active",true).order("name")
+  barrelworksClient.rpc("vineyard_order_employees"),
+  barrelworksClient.from("vineyard_inventory").select("id,item_name,unit,quantity,sale_price,owner_customer_id").eq("category","Produkte").order("item_name"),
+  barrelworksClient.from("vineyard_customers").select("id,name,discount_percent").eq("active",true).order("name")
  ]);
  if(ee)throw ee;if(ie)throw ie;if(ce)throw ce;
  if(!employees.length)throw Error("Keine aktiven Mitarbeiter verfügbar.");
@@ -1338,7 +1231,7 @@ async function deliveryModal(){
   const customer=customersList.find(x=>String(x.id)===String(v.customer_id));
   const expected=Math.round(subtotal*(1-Number(customer?.discount_percent||0)/100)*100)/100;
   if(Math.abs(expected-total)>0.011)throw Error("Der Endbetrag passt nicht zum Kundenrabatt. Bitte Betrag prüfen.");
-  const r=await supabaseClient.rpc("vineyard_create_delivery",{p_employee_id:v.employee_id,p_inventory_id:v.inventory_id,p_quantity:quantity,p_total:total,p_customer_id:v.customer_id||null,p_subtotal:subtotal,p_discount_percent:Number(customer?.discount_percent||0)});
+  const r=await barrelworksClient.rpc("vineyard_create_delivery",{p_employee_id:v.employee_id,p_inventory_id:v.inventory_id,p_quantity:quantity,p_total:total,p_customer_id:v.customer_id||null,p_subtotal:subtotal,p_discount_percent:Number(customer?.discount_percent||0)});
   if(r.error)throw r.error;
   await auditLog("Lieferung erfasst","delivery",r.data?.id||null,{employee_id:v.employee_id,inventory_id:v.inventory_id,quantity,total,subtotal,customer_id:v.customer_id||null,customer_name:customer?.name||"Standardkunde",discount_percent:Number(customer?.discount_percent||0)});
  });
@@ -1361,14 +1254,14 @@ async function deliveryModal(){
 }
 async function cashModal(id){
  let existing=null;
- if(id){const {data,error}=await supabaseClient.from("vineyard_cashbook").select("*").eq("id",id).single();if(error)throw error;existing=data}
+ if(id){const {data,error}=await barrelworksClient.from("vineyard_cashbook").select("*").eq("id",id).single();if(error)throw error;existing=data}
  modal(id?"Kassenbuchung bearbeiten":"Kassenbuchung",selectField("Art","kind",[{value:"in",label:"Einnahme (+)"},{value:"out",label:"Ausgabe (-)"}],existing?.kind||"in")+selectField("Kategorie","category",["Weinverkauf","Trauben","Material","Lohn","Betriebskosten","Sonstiges"],existing?.category||"Sonstiges")+field("Betrag ($)","amount","number",existing?.amount??"",true)+field("Beschreibung","description","text",existing?.description||"",true),
- async v=>{const amount=Number(v.amount)||0;if(amount<=0)throw Error("Betrag muss größer als 0 sein.");let r;if(id)r=await supabaseClient.from("vineyard_cashbook").update({kind:v.kind,category:v.category,amount,description:v.description.trim()}).eq("id",id);else r=await supabaseClient.from("vineyard_cashbook").insert({kind:v.kind,category:v.category,amount,description:v.description.trim(),created_by:profile.user_id});if(r.error)throw r.error;await auditLog(id?"Kassenbuchung geändert":"Kassenbuchung","cashbook",id||null,{kind:v.kind,amount,category:v.category,description:v.description.trim()})})
+ async v=>{const amount=Number(v.amount)||0;if(amount<=0)throw Error("Betrag muss größer als 0 sein.");let r;if(id)r=await barrelworksClient.from("vineyard_cashbook").update({kind:v.kind,category:v.category,amount,description:v.description.trim()}).eq("id",id);else r=await barrelworksClient.from("vineyard_cashbook").insert({kind:v.kind,category:v.category,amount,description:v.description.trim(),created_by:profile.user_id});if(r.error)throw r.error;await auditLog(id?"Kassenbuchung geändert":"Kassenbuchung","cashbook",id||null,{kind:v.kind,amount,category:v.category,description:v.description.trim()})})
 }
 async function employeeModal(id){
  const [profileResult,rolesResult]=await Promise.all([
-  id?supabaseClient.from("vineyard_profiles").select("*").eq("user_id",id).maybeSingle():Promise.resolve({data:null,error:null}),
-  supabaseClient.from("vineyard_roles").select("key,label,rank_order").order("rank_order",{ascending:true})
+  id?barrelworksClient.from("vineyard_profiles").select("*").eq("user_id",id).maybeSingle():Promise.resolve({data:null,error:null}),
+  barrelworksClient.from("vineyard_roles").select("key,label,rank_order").order("rank_order",{ascending:true})
  ]);
  if(profileResult.error)throw profileResult.error;
  if(rolesResult.error)throw rolesResult.error;
@@ -1386,7 +1279,7 @@ async function employeeModal(id){
   '</label>',
   async v=>{
    const password=String(v.password||"").trim();
-   const result=await supabaseClient.rpc("vineyard_manage_employee",{
+   const result=await barrelworksClient.rpc("vineyard_manage_employee",{
     p_action:id?"update":"create",
     p_employee_id:id||null,
     p_display_name:v.display_name.trim(),
@@ -1399,11 +1292,11 @@ async function employeeModal(id){
 }
 async function deleteEmployee(id){
  if(!id)throw Error("Mitarbeiter konnte nicht ermittelt werden.");
- const employee=await supabaseClient.from("vineyard_profiles").select("user_id,display_name,role_key").eq("user_id",id).maybeSingle();
+ const employee=await barrelworksClient.from("vineyard_profiles").select("user_id,display_name,role_key").eq("user_id",id).maybeSingle();
  if(employee.error)throw employee.error;
  if(!employee.data)throw Error("Mitarbeiter wurde nicht gefunden.");
  if(!confirm('Mitarbeiter "'+employee.data.display_name+'" wirklich löschen? Der Zugang wird sofort gesperrt. Historische Rechnungen und Buchungen bleiben erhalten.'))return;
- const result=await supabaseClient.rpc("vineyard_manage_employee",{
+ const result=await barrelworksClient.rpc("vineyard_manage_employee",{
   p_action:"delete",
   p_employee_id:id,
   p_display_name:null,
@@ -1415,41 +1308,7 @@ async function deleteEmployee(id){
  await render();
 }
 
-async function auditLog(action,entity,entityId,details){
- try{
-  if(!profile?.user_id)return;
-  const d={...(details||{})};
-  if(!d.actor_name)d.actor_name=profile.display_name||"";
-  const event={
-   actor_id:profile.user_id,
-   actor_name:profile.display_name||"",
-   action:String(action||"Aktion"),
-   entity:String(entity||"Website"),
-   entity_id:entityId==null?null:String(entityId),
-   details:d,
-   occurred_at:new Date().toISOString()
-  };
-  const {error}=await supabaseClient.from("vineyard_audit_log").insert({
-   actor_id:event.actor_id,action:event.action,entity:event.entity,entity_id:event.entity_id,details:d
-  });
-  if(error){
-   console.warn("Audit-Log konnte nicht gespeichert werden:",error.message);
-   return;
-  }
-  // Discord is an additional audit destination only; it must never block or repeat a business transaction.
-  const session=sessionStorage.getItem("vineyard_employee_session")||"";
-  if(session){
-   fetch(SUPABASE_URL+"/functions/v1/vineyard-discord-audit",{
-    method:"POST",
-    headers:{"Content-Type":"application/json","apikey":SUPABASE_KEY,"x-employee-session":session},
-    body:JSON.stringify(event),
-    keepalive:true
-   }).then(async response=>{
-    if(!response.ok)console.warn("Discord-Audit konnte nicht zugestellt werden:",response.status);
-   }).catch(err=>console.warn("Discord-Audit:",err));
-  }
- }catch(err){console.warn("Audit-Log:",err)}
-}
+async function auditLog(){/* Authoritative business audit entries are written by the backend. */}
 function showBootError(err){
  console.error("Donnerfaust Barrelworks Startfehler:",err);
  document.body.innerHTML='<div class="login"><div class="loginbox"><div class="loginbrand"><div class="brandmark"><img src="./assets/donnerfaust-saloon-logo.svg" alt="Donnerfaust Barrelworks"></div><h1>Donnerfaust Barrelworks</h1><p>Die Anwendung konnte nicht gestartet werden.</p></div><div class="error">Technischer Fehler beim Start.<br><small>'+esc(err?.message||String(err))+'</small></div><button class="btn primary" onclick="location.reload()">Erneut versuchen</button></div></div>';

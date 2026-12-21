@@ -12,7 +12,11 @@ const readPermissions=Object.freeze({
  vineyard_invoice_items:'invoice_view',
  vineyard_family_entries:'family_access',
  vineyard_family_settings:'family_access',
- vineyard_audit_log:'admin_access'
+ vineyard_audit_log:'admin_access',
+ vineyard_profiles:'employees_view',
+ vineyard_roles:'employees_view',
+ vineyard_trades:'trade_edit',
+ vineyard_commission_payouts:'invoice_view'
 });
 export function canReadTable(actor,table){
  return !!actor && Object.hasOwn(readPermissions,table) && actor.permissions?.[readPermissions[table]]===true;

@@ -24,7 +24,7 @@ export function hasPermission(actor,key){
 export function createAuth(db){
  async function actor(token){
   if(!validToken(token))return null;
-  const r=rows(await db.query('SELECT p.user_id,p.display_name,p.role_key,p.must_change_password,r.rank_order,r.permissions FROM vineyard_employee_sessions s JOIN vineyard_profiles p ON p.user_id=s.employee_id JOIN vineyard_roles r ON r.key=p.role_key WHERE s.token_hash=? AND s.expires_at>? AND p.active=1',[digest(token),new Date().toISOString()]))[0];
+  const r=rows(await db.query('SELECT p.user_id,p.display_name,p.role_key,p.must_change_password,r.rank_order,r.label AS role_label,r.permissions FROM vineyard_employee_sessions s JOIN vineyard_profiles p ON p.user_id=s.employee_id JOIN vineyard_roles r ON r.key=p.role_key WHERE s.token_hash=? AND s.expires_at>? AND p.active=1',[digest(token),new Date().toISOString()]))[0];
   if(!r)return null;
   return {...r,permissions:JSON.parse(r.permissions)};
  }
