@@ -29,12 +29,13 @@ export function createAuth(db){
   return {...r,permissions:JSON.parse(r.permissions)};
  }
  async function login(employeeId,password){
-  if(typeof employeeId!=='string'||employeeId.length>64)return null;
-  const r=rows(await db.query('SELECT c.password_hash FROM vineyard_employee_credentials c JOIN vineyard_profiles p ON p.user_id=c.employee_id WHERE c.employee_id=? AND p.active=1',[employeeId]))[0];
+  if(typeof employeeId!=='string'||!employeeId.trim()||employeeId.length>254)return null;
+  const matches=rows(await db.query('SELECT c.employee_id,c.password_hash FROM vineyard_employee_credentials c JOIN vineyard_profiles p ON p.user_id=c.employee_id WHERE (c.employee_id=? OR lower(p.display_name)=lower(?)) AND p.active=1 LIMIT 2',[employeeId,employeeId.trim()]));
+  const r=matches.length===1?matches[0]:null;
   if(!await verifyPassword(password,r?.password_hash))return null;
   const token=randomBytes(32).toString('hex');
   const expires=new Date(Date.now()+12*3600*1000).toISOString();
-  const result=await db.query('INSERT INTO vineyard_employee_sessions(token_hash,employee_id,expires_at) SELECT ?,p.user_id,? FROM vineyard_profiles p JOIN vineyard_employee_credentials c ON c.employee_id=p.user_id WHERE p.user_id=? AND p.active=1 AND c.password_hash=? RETURNING employee_id',[digest(token),expires,employeeId,r.password_hash]);
+  const result=await db.query('INSERT INTO vineyard_employee_sessions(token_hash,employee_id,expires_at) SELECT ?,p.user_id,? FROM vineyard_profiles p JOIN vineyard_employee_credentials c ON c.employee_id=p.user_id WHERE p.user_id=? AND p.active=1 AND c.password_hash=? RETURNING employee_id',[digest(token),expires,r.employee_id,r.password_hash]);
   return rows(result).length?token:null;
  }
  async function revoke(token){
