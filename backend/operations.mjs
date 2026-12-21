@@ -34,14 +34,16 @@ export function createOperations(db){
    st.push(S('UPDATE vineyard_profiles SET active=0 WHERE user_id=?',[key]),S('DELETE FROM vineyard_employee_sessions WHERE employee_id=?',[key]),audit(a,'Mitarbeiter deaktiviert','employee',key),S('SELECT user_id,display_name,role_key,active FROM vineyard_profiles WHERE user_id=?',[key]));
    return commit(db,st);
   }
-  const name=str(p.p_display_name,200),role=str(p.p_role_key,64);
+  const first=str(p.p_first_name,100),last=str(p.p_last_name,100),email=str(p.p_email,254).toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))throw Error('Ungültige E-Mail-Adresse.');
+  const name=first+' '+last,role=str(p.p_role_key,64);
   if(role==='master'||role==='admin')throw Error('Diese Rolle darf nicht vergeben werden.');
   const password=p.p_password;
   if(creating&&!password)throw Error('Ein Passwort ist erforderlich.');
   const hash=password==null||password===''?null:await hashPassword(password);
-  st.push(guard("EXISTS(SELECT 1 FROM vineyard_roles tr JOIN vineyard_profiles u ON u.user_id=? JOIN vineyard_roles ar ON ar.key=u.role_key WHERE tr.key=? AND tr.rank_order<ar.rank_order)",[a.user_id,role]),guard('NOT EXISTS(SELECT 1 FROM vineyard_profiles WHERE active=1 AND lower(display_name)=lower(?) AND user_id<>?)',[name,key]));
-  if(creating)st.push(S('INSERT INTO vineyard_profiles(user_id,display_name,role_key) VALUES(?,?,?)',[key,name,role]));
-  else st.push(S('UPDATE vineyard_profiles SET display_name=?,role_key=? WHERE user_id=?',[name,role,key]));
+  st.push(guard("EXISTS(SELECT 1 FROM vineyard_roles tr JOIN vineyard_profiles u ON u.user_id=? JOIN vineyard_roles ar ON ar.key=u.role_key WHERE tr.key=? AND tr.rank_order<ar.rank_order)",[a.user_id,role]),guard('NOT EXISTS(SELECT 1 FROM vineyard_profiles WHERE active=1 AND lower(email)=lower(?) AND user_id<>?)',[email,key]));
+  if(creating)st.push(S('INSERT INTO vineyard_profiles(user_id,display_name,role_key,first_name,last_name,email) VALUES(?,?,?,?,?,?)',[key,name,role,first,last,email]));
+  else st.push(S('UPDATE vineyard_profiles SET display_name=?,role_key=?,first_name=?,last_name=?,email=? WHERE user_id=?',[name,role,first,last,email,key]));
   if(hash)st.push(S("INSERT INTO vineyard_employee_credentials(employee_id,password_hash,updated_at) VALUES(?,?,?) ON CONFLICT(employee_id) DO UPDATE SET password_hash=excluded.password_hash,updated_at=excluded.updated_at",[key,hash,now()]),S('UPDATE vineyard_profiles SET must_change_password=0 WHERE user_id=?',[key]));
   if(!creating)st.push(S('DELETE FROM vineyard_employee_sessions WHERE employee_id=?',[key]));
   st.push(audit(a,creating?'Mitarbeiter angelegt':'Mitarbeiter geändert','employee',key,{display_name:name,role_key:role,password_changed:!!hash}),S('SELECT user_id,display_name,role_key,active FROM vineyard_profiles WHERE user_id=?',[key]));
