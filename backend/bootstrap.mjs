@@ -4,7 +4,8 @@ import {hashPassword} from './auth.mjs';
 import {createD1} from './d1.mjs';
 const schema=readFileSync(new URL('./schema.sql',import.meta.url),'utf8');
 const roles=JSON.parse(readFileSync(new URL('./roles.json',import.meta.url),'utf8'));
-export async function initialize({db,password,displayName='Donnerfaust'}){
+export async function initialize({db,password,displayName=process.env.BARRELWORKS_ADMIN_EMAIL||'Donnerfaust'}){
+ if(typeof displayName!=='string'||!displayName.trim()||displayName.length>254)throw new Error('Invalid administrator identifier');
  if(!db)throw new Error('D1 connection required');
  if(typeof password!=='string'||password.length<12||password.length>72)throw new Error('Initial password must be 12–72 characters');
  // All DDL is non-destructive; do not copy any old business data.
