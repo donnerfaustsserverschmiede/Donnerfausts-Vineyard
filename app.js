@@ -409,14 +409,62 @@ async function commissions(){
  '</tbody></table></div></div>';
 }
 
+let familyInventoryOffset=0;
 async function familyInventory(){
  if(!can("family_access"))return errorBox("Keine Berechtigung.");
- const familyInventoryResult=await barrelworksClient.rpc("vineyard_family_inventory_list");
- const familyInventoryRows=asArray(familyInventoryResult.data).map(x=>'<tr><td>'+esc(x.item_name||"")+'</td><td>'+esc(x.unit||"")+'</td><td>'+esc(String(x.quantity??0))+'</td></tr>').join("");
- const familyInventoryPanel='<div class="panel"><div class="panelhead"><b>Virtuelles Familienlager</b></div>'+(familyInventoryResult.error?errorBox(familyInventoryResult.error.message):'<div class="tablewrap"><table><thead><tr><th>ARTIKEL</th><th>EINHEIT</th><th>BESTAND</th></tr></thead><tbody>'+(familyInventoryRows||'<tr><td colspan="3">Keine Spielgegenstände vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
- return intro("FAMILIE","Familienlager","Übersicht der virtuellen Spielgegenstände.",null,null)+familyInventoryPanel;
+ const {data,error}=await barrelworksClient.rpc("vineyard_family_inventory_overview",{p_offset:familyInventoryOffset});
+ if(error)return errorBox(error.message);
+ const items=asArray(data.items),manage=!!data.can_manage;
+ const rows=items.map(x=>'<tr><td>'+esc(x.item_name)+'</td><td>'+esc(x.unit)+'</td><td>'+esc(String(x.quantity))+'</td><td><button class="mini" data-family-item="'+esc(x.id)+'" data-item-action="adjust">Bestand ändern</button> '+(manage?'<button class="mini" data-family-item="'+esc(x.id)+'" data-item-action="edit">Bearbeiten</button> <button class="mini danger" data-family-item="'+esc(x.id)+'" data-item-action="delete" '+(Number(x.quantity)!==0?'disabled title="Nur leere Artikel können gelöscht werden"':'')+'>Löschen</button>':'')+'</td></tr>').join("");
+ const history=asArray(data.history).map(x=>{
+  const change=x.before_quantity==null||x.after_quantity==null?"—":String(x.before_quantity)+" → "+String(x.after_quantity);
+  const old=x.previous_name!=null?(x.previous_name+" / "+x.previous_unit+" → "+x.item_name+" / "+x.unit):"";
+  return '<tr><td>'+cashDate(x.created_at)+'</td><td>'+esc(x.action)+'</td><td>'+esc(x.item_name)+'</td><td>'+esc((Number(x.delta)>0?"+":"")+String(x.delta)+" "+x.unit)+'</td><td>'+esc(change)+'</td><td>'+esc(x.actor_name||"—")+'</td><td>'+esc([old,x.note].filter(Boolean).join(" · "))+'</td></tr>';
+ }).join("");
+ const form='<div class="panel" id="familyInventoryEditor" hidden><div class="panelhead"><b id="familyInventoryEditorTitle">Artikel</b></div><form id="familyInventoryForm"><input type="hidden" name="action"><input type="hidden" name="item_id"><label id="fiNameLabel">Artikelname<input name="item_name" maxlength="100"></label><label id="fiUnitLabel">Einheit<input name="unit" maxlength="30"></label><label id="fiDeltaLabel">Bestandsänderung (+ / −)<input name="delta" type="number" min="-100000" max="100000" step="1"></label><label>Notiz / Begründung<input name="note" maxlength="300"></label><button class="btn gold" type="submit">Speichern</button> <button class="btn outline" type="button" id="fiCancel">Abbrechen</button><p id="fiMessage" role="status"></p></form></div>';
+ const pager='<div class="actions" style="margin-top:12px"><button class="btn outline" data-fi-page="'+Math.max(0,data.offset-data.limit)+'" '+(data.offset===0?'disabled':'')+'>← Zurück</button><span class="muted">'+(data.count?data.offset+1:0)+'–'+Math.min(data.count,data.offset+data.limit)+' von '+data.count+'</span><button class="btn outline" data-fi-page="'+(data.offset+data.limit)+'" '+(data.offset+data.limit>=data.count?'disabled':'')+'>Weiter →</button></div>';
+ familyInventoryItems=items;
+ return intro("FAMILIE","Familienlager","Virtuelle RP-Gegenstände und Bestandsverlauf.",null,null)+
+ (manage?'<div class="actions"><button class="btn gold" data-item-action="create">+ Artikel anlegen</button></div>':'')+
+ form+'<div class="panel"><div class="panelhead"><b>Lagerbestand</b></div><div class="tablewrap"><table><thead><tr><th>ARTIKEL</th><th>EINHEIT</th><th>BESTAND</th><th>AKTION</th></tr></thead><tbody>'+(rows||'<tr><td colspan="4">Keine Artikel vorhanden.</td></tr>')+'</tbody></table></div></div>'+
+ '<div class="panel"><div class="panelhead"><b>Bestandshistorie</b></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>AKTION</th><th>ARTIKEL</th><th>ÄNDERUNG</th><th>VORHER → NACHHER</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+(history||'<tr><td colspan="7">Noch keine Änderungen erfasst.</td></tr>')+'</tbody></table></div>'+pager+'</div>';
 }
-
+let familyInventoryItems=[];
+function bindFamilyInventory(){
+ const form=$("#familyInventoryForm"),editor=$("#familyInventoryEditor");
+ if(!form||!editor)return;
+ let bookingId=null;
+ document.querySelectorAll("[data-item-action]").forEach(b=>b.onclick=()=>{
+  const action=b.dataset.itemAction,item=familyInventoryItems.find(x=>x.id===b.dataset.familyItem);
+  if(action!=="create"&&!item)return;
+  form.reset();bookingId=null;
+  form.elements.action.value=action;form.elements.item_id.value=item?.id||"";
+  const meta=action==="create"||action==="edit",adjust=action==="adjust";
+  for(const [label,field,show] of [["fiNameLabel","item_name",meta],["fiUnitLabel","unit",meta],["fiDeltaLabel","delta",adjust]]){
+   $("#"+label).hidden=!show;form.elements[field].disabled=!show;form.elements[field].required=show;
+  }
+  form.elements.item_name.value=item?.item_name||"";
+  form.elements.unit.value=item?.unit||"Stück";
+  form.elements.note.required=adjust;
+  $("#familyInventoryEditorTitle").textContent=({create:"Artikel anlegen",edit:"Artikel bearbeiten",adjust:"Bestand ändern",delete:"Leeren Artikel löschen"})[action]+(item?" · "+item.item_name:"");
+  $("#fiMessage").textContent=action==="delete"?"Der Artikel wird entfernt; seine Historie bleibt erhalten.":"";
+  editor.hidden=false;editor.scrollIntoView({block:"nearest"});
+ });
+ $("#fiCancel").onclick=()=>{editor.hidden=true;bookingId=null;};
+ document.querySelectorAll("[data-fi-page]").forEach(b=>b.onclick=async()=>{if(!b.disabled){familyInventoryOffset=Number(b.dataset.fiPage);await render();}});
+ const submit=form.querySelector('button[type="submit"]');
+ form.onsubmit=async e=>{
+  e.preventDefault();if(submit.disabled||!form.reportValidity())return;
+  const action=form.elements.action.value;
+  if(action==="delete"&&!confirm("Diesen leeren Artikel wirklich löschen?"))return;
+  bookingId??=crypto.randomUUID();submit.disabled=true;
+  try{
+   const r=await barrelworksClient.rpc("vineyard_family_inventory_manage",{p_action:action,p_id:form.elements.item_id.value,p_name:form.elements.item_name.value,p_unit:form.elements.unit.value,p_delta:Number(form.elements.delta.value),p_note:form.elements.note.value,p_booking_id:bookingId});
+   if(r.error)throw r.error;if(!r.data?.id)throw Error("Änderung nicht bestätigt.");
+   familyInventoryOffset=0;await render();
+  }catch(err){$("#fiMessage").textContent=err.message||"Änderung fehlgeschlagen.";submit.disabled=false;}
+ };
+}
 
 async function familyTrade(){
  if(!can("family_access"))return errorBox("Keine Berechtigung.");
@@ -663,6 +711,7 @@ async function toggleAvailability(id,current){
 }
 function bind(){
  bindFamilyTrade();
+ bindFamilyInventory();
  bindFamilyCash();
  bindCashReport();
  const manualSearch=$("#manualSearch");
