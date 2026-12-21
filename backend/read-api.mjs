@@ -44,7 +44,7 @@ export function createReadApi(db,auth){
    if(f.op==='in'){
     if(!Array.isArray(v)||v.length>500||v.some(x=>!validValue(x)))throw Error('Ungültige Werteliste.');
     if(!v.length)return '0';
-    params.push(...v);return exp+' IN ('+v.map(()=>'?').join(',')+')';
+    params.push(JSON.stringify(v));return exp+' IN (SELECT value FROM json_each(?))';
    }
    if(!Object.hasOwn(operators,f.op)||!validValue(v))throw Error('Ungültiger Filter.');
    if(v===null){if(!['eq','neq'].includes(f.op))throw Error('Ungültiger Filter.');return exp+(f.op==='eq'?' IS NULL':' IS NOT NULL');}

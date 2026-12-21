@@ -22,7 +22,9 @@ const server=createServer(async(req,res)=>{
  if(path==='/readyz'){
   try{
    const db=stagingD1();
-   await db.query('SELECT 1 AS ok');
+   const check=await db.batch([{sql:'SELECT ? AS number,? AS missing,? AS text',params:[2.5,null,'readiness']},{sql:'SELECT 1 AS ok',params:[]}]);
+   const first=check[0]?.results?.[0];
+   if(first?.number!==2.5||first?.missing!==null||first?.text!=='readiness'||check[1]?.results?.[0]?.ok!==1)throw Error('Readiness round-trip failed');
    console.log('D1 readiness: reachable');
    return send(200,{database:'reachable',application:'not-released'});
   }catch{console.log('D1 readiness: not-ready');return send(503,{database:'not-ready',application:'not-released'});}
