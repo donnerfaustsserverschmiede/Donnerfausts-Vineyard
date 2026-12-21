@@ -44,7 +44,8 @@ test('weekly contributions and withdrawals are balanced, role-gated, and atomic'
   await assert.rejects(finance.deposit(rat,external));
   await finance.saveReport(rat,{p_balance:500});
   assert.equal((await finance.deposit(rat,external)).amount,100);
-  await assert.rejects(finance.saveReport(rat,{p_balance:600}));
+  await finance.saveReport(rat,{p_balance:600});
+  await assert.rejects(finance.deposit(rat,external));
   assert.equal(db.prepare("SELECT count(*) n FROM vineyard_cashbook WHERE source_type='family'").get().n,1);
   const withdrawal={p_amount:40,p_account:'Familienkonto',p_note:'Test'};
   await assert.rejects(finance.withdraw(rat,withdrawal));

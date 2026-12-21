@@ -23,10 +23,11 @@ test('invoices compute commission from catalog price; paid ledger has a single l
   assert.equal(ledger()[0].amount,30);
   await invoices.save(a,{...input,p_invoice_id:open.id,p_status:'Bezahlt',p_items:[{inventory_id:'p',quantity:3,unit_price:10}]});
   assert.equal(ledger().length,1);assert.equal(ledger()[0].amount,30);
-  await invoices.save(a,{...input,p_invoice_id:open.id,p_status:'Storniert'});
-  assert.equal(ledger().length,0);
+  await assert.rejects(invoices.save(a,{...input,p_invoice_id:open.id,p_status:'Storniert'}));
+  assert.equal(ledger().length,1);
   await invoices.remove(a,open.id);
   assert.equal(db.prepare('SELECT count(*) n FROM vineyard_invoice_items').get().n,0);
+  assert.equal(ledger().length,1);
  }finally{db.close();}
 });
 test('failed invoice revisions roll back and cannot erase paid commission',async()=>{

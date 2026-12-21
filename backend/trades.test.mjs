@@ -47,7 +47,8 @@ test('delivery validates database discount, books once per request and rolls bac
   await assert.rejects(trades.delivery(a,{...input,p_total:40,p_discount_percent:0}));
   await assert.rejects(trades.delivery(a,{...input,p_quantity:11}));
   const r=await trades.delivery(a,input);
-  assert.equal(r.status,'Lieferung abgeschlossen');assert.equal(r.total,36);assert.equal(r.commission_amount,10.8);
+  assert.equal(r.status,'Lieferung abgeschlossen');assert.equal(r.delivery_requested,0);assert.match(r.order_number,/^L-/);assert.equal(r.total,36);
+  assert.equal(db.prepare('SELECT line_total FROM vineyard_order_items').get().line_total,36);assert.equal(r.commission_amount,10.8);
   assert.equal(db.prepare('SELECT amount FROM vineyard_cashbook').get().amount,36);
   assert.equal(db.prepare("SELECT quantity FROM vineyard_inventory WHERE id='p'").get().quantity,8);
   assert.equal(db.prepare('SELECT count(*) n FROM vineyard_orders').get().n,1);
