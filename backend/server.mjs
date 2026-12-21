@@ -16,6 +16,14 @@ if(process.env.BARRELWORKS_INITIALIZE==='1'){
  await verifyLive({db,password,log:message=>console.log(message)});
  console.log('Barrelworks staging live verification complete');
 }
+if(process.env.BARRELWORKS_ENABLE_API==='1'){
+ const db=stagingD1();
+ const cols=(await db.query("PRAGMA table_info(vineyard_profiles)"))[0].results;
+ for(const col of ['first_name','last_name','email'])if(!cols.some(c=>c.name===col))await db.query('ALTER TABLE vineyard_profiles ADD COLUMN '+col+' TEXT');
+ await db.query("UPDATE vineyard_profiles SET email=lower(display_name),display_name=CASE WHEN role_key='master' THEN 'Donnerfaust' ELSE display_name END WHERE email IS NULL AND display_name LIKE '%@%'");
+ await db.query("CREATE UNIQUE INDEX IF NOT EXISTS bw_email_unique ON vineyard_profiles(lower(email)) WHERE email IS NOT NULL");
+ console.log('Barrelworks identity migration complete');
+}
 const api=process.env.BARRELWORKS_ENABLE_API==='1'?createHttpApi(stagingD1(),{origin:process.env.BARRELWORKS_ORIGIN}):null;
 const ui=!!api&&process.env.BARRELWORKS_ENABLE_UI==='1';
 if(api){
