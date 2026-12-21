@@ -1,3 +1,4 @@
+import {createCashReports} from './cash-reports.mjs';
 import {listGameRoutes} from './rp-routes.mjs';
 import {createFamilyInventory,createFamilyGameTrades,createFamilyGameCash} from './family-inventory.mjs';
 import {createAuth,hasPermission} from './auth.mjs';
@@ -16,6 +17,7 @@ export function createRpc(db){
  const presence=new Map();
  const familyInventory=createFamilyInventory(db),familyGameTrades=createFamilyGameTrades(db),familyGameCash=createFamilyGameCash(db);
  const read=createReadApi(db,auth),finance=createFinance(db),invoices=createInvoices(db),trades=createTrades(db);
+ const cashReport=createCashReports(db);
  const publicHandlers=Object.freeze({
   vineyard_order_products:async()=>rows(await db.query("SELECT id,item_name,unit,sale_price,CASE WHEN owner_customer_id IS NULL THEN 0 ELSE 1 END AS owner_customer_id,is_branded FROM vineyard_inventory WHERE category='Produkte' AND is_available=1 AND sale_price>0 ORDER BY item_name")),
   vineyard_create_order_v2:p=>orders.create(p),
@@ -31,6 +33,7 @@ export function createRpc(db){
   }
  });
  const privateHandlers=Object.freeze({
+  barrelworks_cash_report:(a,p)=>cashReport(a,p),
   vineyard_order_employees:async(a)=>{
    if(!['orders_manage','invoice_view','invoice_edit','trade_edit','employees_view','inventory_edit'].some(k=>hasPermission(a,k)))throw Error('Keine Berechtigung.');
    return rows(await db.query('SELECT user_id,display_name,role_key,active FROM vineyard_profiles WHERE active=1 ORDER BY display_name'));
