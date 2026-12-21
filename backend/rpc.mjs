@@ -1,0 +1,51 @@
+import {createAuth,hasPermission} from './auth.mjs';
+import {createOrders} from './orders.mjs';
+import {createRecipes} from './recipes.mjs';
+import {createOperations} from './operations.mjs';
+import {createReadApi} from './read-api.mjs';
+const rows=r=>r[0]?.results??[];
+// Transport-independent allowlist: no client SQL, table writes, role claims or actor IDs.
+// HTTP integration must add request size, origin and rate limiting before public exposure.
+export function createRpc(db){
+ const auth=createAuth(db),orders=createOrders(db),recipes=createRecipes(db),ops=createOperations(db);
+ const read=createReadApi(db,auth);
+ const publicHandlers=Object.freeze({
+  vineyard_order_products:async()=>rows(await db.query("SELECT id,item_name,unit,sale_price,CASE WHEN owner_customer_id IS NULL THEN 0 ELSE 1 END AS owner_customer_id,is_branded FROM vineyard_inventory WHERE category='Produkte' AND is_available=1 AND sale_price>0 ORDER BY item_name")),
+  vineyard_create_order_v2:p=>orders.create(p),
+  vineyard_public_order:p=>orders.publicOrder(p.p_customer_token),
+  vineyard_public_invoice:p=>ops.publicInvoice(p.p_share_token),
+  vineyard_check_employee_password:p=>auth.login(p.p_employee_id,p.p_password)
+ });
+ const privateHandlers=Object.freeze({
+  vineyard_order_employees:async(a)=>{
+   if(!['orders_manage','invoice_view','invoice_edit','trade_edit','employees_view','inventory_edit'].some(k=>hasPermission(a,k)))throw Error('Keine Berechtigung.');
+   return rows(await db.query('SELECT user_id,display_name,role_key,active FROM vineyard_profiles WHERE active=1 ORDER BY display_name'));
+  },
+  vineyard_update_order_status:(a,p)=>orders.status(a,p.p_order_id,p.p_status),
+  vineyard_delete_order:(a,p)=>orders.remove(a,p.p_order_id),
+  vineyard_assign_order_customer:(a,p)=>orders.assignCustomer(a,p.p_order_id,p.p_customer_id??null),
+  vineyard_adjust_inventory:(a,p)=>ops.adjustInventory(a,p.p_inventory_id,p.p_delta,p.p_reason),
+  vineyard_set_product_availability:(a,p)=>ops.availability(a,p.p_inventory_id,p.p_is_available),
+  vineyard_delete_inventory:(a,p)=>ops.removeInventory(a,p.p_inventory_id),
+  vineyard_save_recipe:(a,p)=>recipes.save(a,p),
+  vineyard_delete_recipe:(a,p)=>recipes.remove(a,p.p_recipe_id),
+  vineyard_produce_recipe:(a,p)=>recipes.produce(a,p.p_recipe_id,p.p_batches),
+  vineyard_manage_employee:(a,p)=>ops.employee(a,p),
+  barrelworks_save_inventory:(a,p)=>ops.saveInventory(a,p.id??null,p.item),
+  barrelworks_manage_customer:(a,p)=>ops.customer(a,p.action,p.id??null,p.customer),
+  barrelworks_manage_cash:(a,p)=>ops.cash(a,p.action,p.id??null,p.booking)
+ });
+ async function invoke(name,p={},token){
+  if(typeof name!=='string'||p===null||typeof p!=='object'||Array.isArray(p))throw Error('Ungültige Anfrage.');
+  if(Object.hasOwn(publicHandlers,name))return publicHandlers[name](p);
+  if(name==='vineyard_revoke_employee_session')return auth.revoke(token);
+  const a=await auth.actor(token);
+  if(!a)throw Error('Anmeldung erforderlich.');
+  if(name==='vineyard_current_employee_id')return a.user_id;
+  if(name==='barrelworks_current_employee')return a;
+  if(a.must_change_password)throw Error('Passwortänderung erforderlich.');
+  if(!Object.hasOwn(privateHandlers,name))throw Error('Unbekannte Funktion.');
+  return privateHandlers[name](a,p);
+ }
+ return Object.freeze({invoke,read});
+}

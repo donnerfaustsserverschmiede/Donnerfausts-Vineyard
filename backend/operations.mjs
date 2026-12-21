@@ -12,6 +12,9 @@ const money=x=>Math.round(num(x)*100)/100;
 const flag=x=>{if(typeof x!=='boolean')throw Error('Ungültiger Status.');return Number(x);};
 const perm=(a,p)=>{if(!hasPermission(a,p)||a.must_change_password)throw Error('Keine Berechtigung.');};
 const current=(a,p)=>guard("EXISTS(SELECT 1 FROM vineyard_profiles u JOIN vineyard_roles r ON r.key=u.role_key WHERE u.user_id=? AND u.active=1 AND u.must_change_password=0 AND json_extract(r.permissions,?)=1)",[a.user_id,'$.'+p]);
+const catalogRoles=['master','familienvogt','familienrat','geschaeftsfuehrer'];
+const catalog=(a)=>{perm(a,'inventory_edit');if(!catalogRoles.includes(a.role_key))throw Error('Keine Berechtigung für Lagerstammdaten.');};
+const currentCatalog=(a)=>guard("EXISTS(SELECT 1 FROM vineyard_profiles u JOIN vineyard_roles r ON r.key=u.role_key WHERE u.user_id=? AND u.active=1 AND u.must_change_password=0 AND json_extract(r.permissions,'$.inventory_edit')=1 AND u.role_key IN ('master','familienvogt','familienrat','geschaeftsfuehrer'))",[a.user_id]);
 const audit=(a,action,entity,key,details={})=>S('INSERT INTO vineyard_audit_log(actor_id,action,entity,entity_id,details) VALUES(?,?,?,?,?)',[a.user_id,action,entity,key,JSON.stringify(details)]);
 const exists=(table,key)=>guard('EXISTS(SELECT 1 FROM '+table+' WHERE id=?)',[key]);
 const result=(table,key)=>S('SELECT * FROM '+table+' WHERE id=?',[key]);
@@ -49,21 +52,21 @@ export function createOperations(db){
   return commit(db,[current(a,'inventory_edit'),exists('vineyard_inventory',key),guard('EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=? AND quantity+?>=0)',[key,delta]),S('UPDATE vineyard_inventory SET quantity=quantity+?,updated_at=?,updated_by=? WHERE id=?',[delta,now(),a.user_id,key]),S('INSERT INTO vineyard_inventory_movements(inventory_id,delta,reason,created_by) VALUES(?,?,?,?)',[key,delta,reason,a.user_id]),audit(a,'Lagerbestand angepasst','inventory',key,{delta,reason}),result('vineyard_inventory',key)]);
  }
  async function availability(a,key,available){
-  perm(a,'inventory_edit');requireId(key);const f=flag(available);
-  return commit(db,[current(a,'inventory_edit'),guard("EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=? AND category='Produkte')",[key]),S('UPDATE vineyard_inventory SET is_available=?,updated_at=?,updated_by=? WHERE id=?',[f,now(),a.user_id,key]),audit(a,'Produktverfügbarkeit geändert','inventory',key,{is_available:available}),result('vineyard_inventory',key)]);
+  catalog(a);requireId(key);const f=flag(available);
+  return commit(db,[currentCatalog(a),guard("EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=? AND category='Produkte')",[key]),S('UPDATE vineyard_inventory SET is_available=?,updated_at=?,updated_by=? WHERE id=?',[f,now(),a.user_id,key]),audit(a,'Produktverfügbarkeit geändert','inventory',key,{is_available:available}),result('vineyard_inventory',key)]);
  }
  async function saveInventory(a,key,p){
-  perm(a,'inventory_edit');const create=key==null;key=create?randomUUID():requireId(key);
+  catalog(a);const create=key==null;key=create?randomUUID():requireId(key);
   const name=str(p.item_name,200),category=p.category,unit=str(p.unit,40),quantity=num(p.quantity),min=num(p.min_stock),purchase=money(p.purchase_price),sale=money(p.sale_price),owner=p.owner_customer_id==null?null:requireId(p.owner_customer_id);
   if(!['Zutaten','Produkte'].includes(category)||category==='Zutaten'&&sale!==0||category==='Produkte'&&purchase!==0)throw Error('Ungültige Produktkategorie oder Preis.');
-  const st=[current(a,'inventory_edit'),guard('(? IS NULL OR EXISTS(SELECT 1 FROM vineyard_customers WHERE id=?))',[owner,owner])];
+  const st=[currentCatalog(a),guard('(? IS NULL OR EXISTS(SELECT 1 FROM vineyard_customers WHERE id=?))',[owner,owner])];
   if(create)st.push(S('INSERT INTO vineyard_inventory(id,item_name,category,unit,quantity,min_stock,purchase_price,sale_price,owner_customer_id,updated_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',[key,name,category,unit,quantity,min,purchase,sale,owner,a.user_id,now()]),S("INSERT INTO vineyard_inventory_movements(inventory_id,delta,reason,created_by) SELECT ?,?,'Anfangsbestand',? WHERE ?<>0",[key,quantity,a.user_id,quantity]));
   else st.push(exists('vineyard_inventory',key),S("INSERT INTO vineyard_inventory_movements(inventory_id,delta,reason,created_by) SELECT id,?-quantity,'Bestandskorrektur',? FROM vineyard_inventory WHERE id=? AND quantity<>?",[quantity,a.user_id,key,quantity]),S('UPDATE vineyard_inventory SET item_name=?,category=?,unit=?,quantity=?,min_stock=?,purchase_price=?,sale_price=?,owner_customer_id=?,updated_by=?,updated_at=? WHERE id=?',[name,category,unit,quantity,min,purchase,sale,owner,a.user_id,now(),key]));
   st.push(audit(a,create?'Lagerartikel angelegt':'Lagerartikel geändert','inventory',key,{name,category,quantity}),result('vineyard_inventory',key));return commit(db,st);
  }
  async function removeInventory(a,key){
-  perm(a,'inventory_edit');requireId(key);
-  return commit(db,[current(a,'inventory_edit'),exists('vineyard_inventory',key),guard('NOT EXISTS(SELECT 1 FROM vineyard_order_items WHERE inventory_id=?) AND NOT EXISTS(SELECT 1 FROM vineyard_invoice_items WHERE inventory_id=?) AND NOT EXISTS(SELECT 1 FROM vineyard_trades WHERE inventory_id=?) AND NOT EXISTS(SELECT 1 FROM vineyard_inventory_movements WHERE inventory_id=?) AND EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=? AND quantity=0)',[key,key,key,key,key]),audit(a,'Lagerartikel gelöscht','inventory',key),S('DELETE FROM vineyard_inventory WHERE id=?',[key]),S('SELECT NULL AS deleted')]);
+  catalog(a);requireId(key);
+  return commit(db,[currentCatalog(a),exists('vineyard_inventory',key),guard('NOT EXISTS(SELECT 1 FROM vineyard_order_items WHERE inventory_id=?) AND NOT EXISTS(SELECT 1 FROM vineyard_invoice_items WHERE inventory_id=?) AND NOT EXISTS(SELECT 1 FROM vineyard_trades WHERE inventory_id=?) AND NOT EXISTS(SELECT 1 FROM vineyard_inventory_movements WHERE inventory_id=?) AND EXISTS(SELECT 1 FROM vineyard_inventory WHERE id=? AND quantity=0)',[key,key,key,key,key]),audit(a,'Lagerartikel gelöscht','inventory',key),S('DELETE FROM vineyard_inventory WHERE id=?',[key]),S('SELECT NULL AS deleted')]);
  }
  async function customer(a,action,key,p={}){
   perm(a,'orders_manage');const create=action==='create';key=create?randomUUID():requireId(key);const st=[current(a,'orders_manage')];
