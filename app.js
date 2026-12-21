@@ -413,6 +413,9 @@ async function family(){
  const {data,error}=await barrelworksClient.rpc("vineyard_family_overview");
  if(error)return errorBox(error.message);
  const state=data||{},settings=asArray(state.settings),entries=asArray(state.entries);
+ const familyInventoryResult=await barrelworksClient.rpc("vineyard_family_inventory_list");
+ const familyInventoryRows=asArray(familyInventoryResult.data).map(x=>'<tr><td>'+esc(x.item_name||"")+'</td><td>'+esc(x.unit||"")+'</td><td>'+esc(String(x.quantity??0))+'</td></tr>').join("");
+ const familyInventoryPanel='<div class="panel"><div class="panelhead"><b>Virtuelles Familienlager</b></div>'+(familyInventoryResult.error?errorBox(familyInventoryResult.error.message):'<div class="tablewrap"><table><thead><tr><th>ARTIKEL</th><th>EINHEIT</th><th>BESTAND</th></tr></thead><tbody>'+(familyInventoryRows||'<tr><td colspan="3">Keine Spielgegenstände vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
  const gameRoutes=await barrelworksClient.rpc("vineyard_family_game_routes_list");
  const gameRouteRows=asArray(gameRoutes.data).map(x=>'<tr><td>'+esc(x.title||"")+'</td><td>'+esc(x.route_type||"—")+'</td></tr>').join("");
  const gameRoutePanel='<div class="panel"><div class="panelhead"><b>RP-Spielrouten</b></div>'+(gameRoutes.error?errorBox(gameRoutes.error.message):'<div class="tablewrap"><table><thead><tr><th>ROUTENNAME</th><th>ROUTENTYP</th></tr></thead><tbody>'+(gameRouteRows||'<tr><td colspan="2">Keine Spielrouten vorhanden.</td></tr>')+'</tbody></table></div>')+'</div>';
@@ -436,7 +439,7 @@ async function family(){
  '<div class="stats">'+balanceCards+'</div>'+
  '<div class="family-grid">'+companyCard(saloon,"saloon","Donnerfaust Barrelworks · Destillerie",false)+companyCard(kebab,"kebab","Donnerfaust Kebab",true)+'</div>'+
  '<div class="panel"><div class="panelhead"><b>Familienkasse – Buchungshistorie</b><span class="badge good">'+entries.length+' Einträge</span></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>UNTERNEHMEN</th><th>BUCHUNG</th><th>BETRAG</th><th>KONTO</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+history+'</tbody></table></div></div>'+
- gameRoutePanel+
+ familyInventoryPanel+gameRoutePanel+
  '<div class="family-footnote">Abrechnungswoche ab Montag, '+esc(weekLabel)+'. Familienrat darf Einzahlungen erfassen, aber keine Beitragssätze ändern oder Auszahlungen vornehmen.</div>';
 }
 
