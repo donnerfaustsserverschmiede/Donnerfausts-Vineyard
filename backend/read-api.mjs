@@ -7,6 +7,7 @@ const operators={eq:'=',neq:'<>',gt:'>',like:'LIKE'};
 const quote=x=>'"'+x+'"';
 const normalize=row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[k,boolFields.has(k)?Boolean(v):jsonFields.has(k)&&typeof v==='string'?JSON.parse(v):v]));
 function expression(table,key){
+ if(table==='vineyard_profiles'&&key==='email')return 't.email';
  if(!Object.hasOwn(columns,table)||!columns[table].includes(key))throw Error('Ungültiges Feld.');
  if(table==='vineyard_invoices'&&key==='total')return '(SELECT coalesce(round(sum(line_total),2),0) FROM vineyard_invoice_items WHERE invoice_id=t.id)';
  return 't.'+quote(key);
@@ -37,6 +38,8 @@ export function createReadApi(db,auth){
   if(!actor||actor.must_change_password)throw Error('Anmeldung erforderlich.');
   assertReadTable(actor,table);
   if(!Object.hasOwn(columns,table)||typeof select!=='string'||select.length>2000||!Number.isSafeInteger(limit)||limit<1||limit>500||!Number.isSafeInteger(offset)||offset<0||!Array.isArray(filters)||filters.length>10||!Array.isArray(order)||order.length>5)throw Error('Ungültige Abfrage.');
+  if(table==='vineyard_profiles'&&actor.permissions.employees_edit===true&&select==='*')select=columns[table].join(',')+',email';
+  if(table==='vineyard_profiles'&&actor.permissions.employees_edit!==true&&(select.includes('email')||filters.some(f=>f.column==='email')||order.some(o=>o.column==='email')))throw Error('Keine Berechtigung.');
   const fields=projection(table,select),params=[];
   const conditions=filters.map(f=>{
    if(!f||typeof f!=='object')throw Error('Ungültiger Filter.');
