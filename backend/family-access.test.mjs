@@ -73,3 +73,38 @@ test('fictional cash denies unauthorized withdrawals and invalid amounts',async(
  for(const role_key of ['leadership','covenant','barrelworker'])await assert.rejects(()=>service.book({role_key},p),/Keine Berechtigung/);
  await assert.rejects(()=>service.book({role_key:'council'},{...p,p_amount_cents:0}),/Ungültige Buchung/);
 });
+
+test('virtual inventory rejects unauthorized management and invalid adjustments',async()=>{
+ const service=createFamilyInventory({batch:async()=>assert.fail('unexpected write')});
+ const p={p_id:'item1',p_booking_id:'12345678-1234-1234-1234-123456789012',p_name:'Spielgegenstand',p_unit:'Stück'};
+ for(const action of ['create','edit','delete'])await assert.rejects(()=>service.manage({role_key:'covenant'},{...p,p_action:action}),/Keine Berechtigung/);
+ await assert.rejects(()=>service.manage({role_key:'barrelworker'},{...p,p_action:'adjust',p_delta:1,p_note:'Korrektur'}),/Keine Berechtigung/);
+ await assert.rejects(()=>service.manage({role_key:'covenant'},{...p,p_action:'adjust',p_delta:0,p_note:'Korrektur'}),/Gültige Bestandsänderung/);
+ await assert.rejects(()=>service.manage({role_key:'covenant'},{...p,p_action:'adjust',p_delta:1}),/Begründung/);
+});
+test('virtual inventory writes movements and history atomically and guards nonnegative stock',async()=>{
+ let statements;
+ const service=createFamilyInventory({batch:async s=>{statements=s;return s.map((x,i)=>({results:i===s.length-2?[{id:'confirmed'}]:[]}));}});
+ const p={p_id:'item1',p_booking_id:'12345678-1234-1234-1234-123456789012',p_name:'Spielgegenstand',p_unit:'Stück',p_note:'Korrektur'};
+ const result=await service.manage({role_key:'covenant',user_id:'u1'},{...p,p_action:'adjust',p_delta:-2});
+ assert.equal(result.id,'confirmed');
+ assert.ok(statements[1].sql.includes('quantity+?>=0'));
+ assert.ok(statements[2].sql.includes('barrelworks_family_inventory_history'));
+ assert.deepEqual(statements[3].params,[-2,'item1']);
+ await service.manage({role_key:'council',user_id:'u1'},{...p,p_action:'delete'});
+ assert.ok(statements[1].sql.includes('quantity=0'));
+ assert.ok(statements[2].sql.includes('Gelöscht'));
+ await service.manage({role_key:'leadership',user_id:'u1'},{...p,p_action:'edit'});
+ assert.ok(statements[2].sql.includes('previous_name'));
+ await service.manage({role_key:'master',user_id:'u1'},{...p,p_action:'create'});
+ assert.ok(statements[1].sql.includes('VALUES(?,?,?,0)'));
+ assert.ok(statements[2].sql.includes('Angelegt'));
+});
+test('virtual inventory history includes manual and automatic game movements',async()=>{
+ let statements;
+ const service=createFamilyInventory({batch:async s=>{statements=s;return [{results:[]},{results:[{count:210}]},{results:[]}];}});
+ const result=await service.overview({role_key:'covenant'},{p_offset:100});
+ assert.equal(result.can_manage,false);assert.equal(result.count,210);
+ assert.ok(statements[2].sql.includes('UNION ALL'));
+ assert.deepEqual(statements[2].params,[100,100]);
+});
