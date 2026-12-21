@@ -449,16 +449,46 @@ function bindFamilyTrade(){
  };
 }
 
+const cashReportPages={company:{offset:0,history:0},family:{offset:0,history:0}};
+const cashSourceLabels={trade:"Ein-/Verkauf",order:"Bestellung",commission:"Provisionsauszahlung",invoice:"Rechnung",payroll:"Lohn",purchase:"Einkauf",sale:"Verkauf",family:"Familienbeitrag"};
+const cashAmount=c=>money(Number(c||0)/100);
+const cashDate=v=>esc(new Date(String(v||"").replace(" ","T")+(String(v||"").includes("Z")||/[+-]\\d{2}:?\\d{2}$/.test(String(v||""))?"":"Z")).toLocaleString("de-DE"));
+function reportPager(scope,data,history=false){
+ const offset=history?data.history_offset:data.offset,count=history?data.history_count:data.count,limit=data.limit;
+ return '<div class="actions" style="margin-top:12px"><button class="btn outline" data-cash-page="'+scope+'" data-history="'+Number(history)+'" data-offset="'+Math.max(0,offset-limit)+'" '+(offset===0?"disabled":"")+'>← Zurück</button><span class="muted">'+(count?offset+1:0)+'–'+Math.min(count,offset+limit)+' von '+count+'</span><button class="btn outline" data-cash-page="'+scope+'" data-history="'+Number(history)+'" data-offset="'+(offset+limit)+'" '+(offset+limit>=count?"disabled":"")+'>Weiter →</button></div>';
+}
+function cashStatistics(data){
+ return asArray(data.periods).map(p=>{
+  const categories=asArray(p.categories),income=categories.reduce((s,x)=>s+Number(x.income_cents||0),0),expense=categories.reduce((s,x)=>s+Number(x.expense_cents||0),0);
+  const items=categories.map(x=>'<tr><td>'+esc(cashSourceLabels[x.source]||x.source)+'</td><td>'+cashAmount(x.income_cents)+'</td><td>'+cashAmount(x.expense_cents)+'</td><td>'+cashAmount(Number(x.income_cents)-Number(x.expense_cents))+'</td><td>'+ (income>0?(100*Number(x.income_cents)/income).toLocaleString("de-DE",{maximumFractionDigits:1})+" %":"—")+'</td></tr>').join("");
+  return '<div class="panel"><div class="panelhead"><b>'+ (p.name==="Woche"?"Wochenbilanz":"Monatsbilanz")+'</b><span class="muted">Laufender Zeitraum · Berlin</span></div><div class="stats">'+stat("↗","EINNAHMEN",cashAmount(income))+stat("↘","AUSGABEN",cashAmount(expense))+stat("$","SALDO",cashAmount(income-expense))+'</div><div class="tablewrap"><table><thead><tr><th>QUELLE / KATEGORIE</th><th>EINNAHMEN</th><th>AUSGABEN</th><th>SALDO</th><th>EINNAHMENANTEIL</th></tr></thead><tbody>'+(items||'<tr><td colspan="5">Keine Buchungen in diesem Zeitraum.</td></tr>')+'</tbody></table></div><p class="muted">Sortiert nach Einnahmen. Einzahlungen sind nicht zwingend Gewinn.</p></div>';
+ }).join("");
+}
+async function loadCashReport(scope){
+ const p=cashReportPages[scope];
+ return barrelworksClient.rpc("barrelworks_cash_report",{p_scope:scope,p_offset:p.offset,p_history_offset:p.history});
+}
+function bindCashReport(){
+ document.querySelectorAll("[data-cash-page]").forEach(b=>b.onclick=async()=>{
+  if(b.disabled)return;
+  const p=cashReportPages[b.dataset.cashPage];if(!p)return;
+  p[b.dataset.history==="1"?"history":"offset"]=Number(b.dataset.offset);await render();
+ });
+}
+function cashSnapshot(v){
+ if(!v)return "—";
+ try{const x=JSON.parse(v);return esc((x.kind==="in"?"Einnahme":"Ausgabe")+" · "+money(x.amount)+" · "+(x.category||"—")+" · "+(x.description||""));}catch{return "—";}
+}
 async function familyCash(){
  if(!can("family_access"))return errorBox("Keine Berechtigung.");
- const {data,error}=await barrelworksClient.rpc("vineyard_family_game_cash_overview");
+ const {data,error}=await loadCashReport("family");
  if(error)return errorBox(error.message);
  const amount=c=>(Number(c||0)/100).toLocaleString("de-DE",{minimumFractionDigits:2,maximumFractionDigits:2})+" $";
  const history=asArray(data?.entries).map(x=>'<tr><td>'+esc(new Date(x.created_at.replace(" ","T")+"Z").toLocaleString("de-DE"))+'</td><td>'+esc(x.direction)+'</td><td>'+amount(x.amount_cents)+'</td><td>'+esc(x.actor_name||"—")+'</td><td>'+esc(x.note||"")+'</td></tr>').join("");
  return intro("FAMILIE","Schwarzgeldkasse","Fiktive RP-Kassenbuchungen, getrennt von der Unternehmenskasse.",null,null)+
- '<div class="stats">'+stat("$","AKTUELLER BESTAND",amount(data?.balance_cents))+'</div>'+
+ '<div class="stats">'+stat("$","AKTUELLER BESTAND",amount(data?.balance_cents))+'</div>'+cashStatistics(data)+
  '<div class="panel"><div class="panelhead"><b>Neue Kassenbuchung</b></div><form id="familyCashForm"><label>Vorgang<select name="direction"><option>Einzahlung</option>'+(data?.can_withdraw?'<option>Auszahlung</option>':'')+'</select></label><label>Betrag ($)<input name="amount" type="number" min="0.01" max="100000000" step="0.01" required></label><label>Notiz<input name="note" maxlength="300"></label><button class="btn gold" type="submit">Buchen</button><p role="status" id="familyCashMessage"></p></form></div>'+
- '<div class="panel"><div class="panelhead"><b>Buchungshistorie</b></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>VORGANG</th><th>BETRAG</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+(history||'<tr><td colspan="5">Noch keine Buchungen.</td></tr>')+'</tbody></table></div></div>';
+ '<div class="panel"><div class="panelhead"><b>Buchungshistorie</b></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>VORGANG</th><th>BETRAG</th><th>PERSON</th><th>NOTIZ</th></tr></thead><tbody>'+(history||'<tr><td colspan="5">Noch keine Buchungen.</td></tr>')+'</tbody></table></div>'+reportPager("family",data)+'</div>';
 }
 function bindFamilyCash(){
  const form=$("#familyCashForm");if(!form)return;
@@ -483,17 +513,15 @@ async function family(){
 }
 
 async function cash(){
- const {data:rows=[],error}=await barrelworksClient.from("vineyard_cashbook").select("*").order("created_at",{ascending:false});
+ const {data,error}=await loadCashReport("company");
  if(error)return errorBox(error.message);
- const visibleRows=rows||[];
- const balance=visibleRows.reduce((s,x)=>s+(x.kind==="in"?1:-1)*Number(x.amount||0),0);
- const income=visibleRows.filter(x=>x.kind==="in").reduce((s,x)=>s+Number(x.amount||0),0);
- const expenses=visibleRows.filter(x=>x.kind==="out").reduce((s,x)=>s+Number(x.amount||0),0);
- const sourceLabels={trade:"Ein-/Verkauf",order:"Bestellung",commission:"Provisionsauszahlung",invoice:"Rechnung",payroll:"Lohn",purchase:"Einkauf",sale:"Verkauf",family:"Familienbeitrag"};
- const body=visibleRows.map(x=>'<tr><td>'+esc(new Date(x.created_at).toLocaleString("de-DE"))+'</td><td>'+(x.kind==="in"?'<span class="badge good">Einnahme</span>':'<span class="badge bad">Ausgabe</span>')+'</td><td><b>'+money(x.amount)+'</b></td><td>'+esc(x.category||"—")+(x.source_type&&sourceLabels[x.source_type]?' <span class="badge warn">'+esc(sourceLabels[x.source_type])+'</span>':"")+'</td><td>'+esc(x.description||"")+'</td><td>'+(x.source_type?'<span class="muted">Automatisch gebucht</span>':'<button class="mini" data-edit-cash="'+x.id+'">Bearbeiten</button> <button class="mini" data-delete-cash="'+x.id+'">Löschen</button>')+'</td></tr>').join("")||'<tr><td colspan="6">Keine Buchungen.</td></tr>';
- return intro("KASSE","Kassenbuch","Alle Kassenbewegungen: Einzahlungen, Auszahlungen, Verkäufe, Einkäufe, Bestellungen, Rechnungen, Lohn- und Provisionsauszahlungen.",can("cash_edit")?"newcash":null,can("cash_edit")?"+ Buchung":null)+
- '<div class="stats">'+stat("$","AKTUELLER KASSENSTAND",money(balance))+stat("↗","EINNAHMEN",money(income))+stat("↘","AUSGABEN",money(expenses))+stat("▤","BUCHUNGEN",visibleRows.length)+"</div>"+
- '<div class="panel"><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>ART</th><th>BETRAG</th><th>KATEGORIE</th><th>BESCHREIBUNG</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div></div>';
+ const visibleRows=asArray(data.entries);
+ const body=visibleRows.map(x=>'<tr><td>'+cashDate(x.created_at)+'</td><td>'+(x.kind==="in"?'<span class="badge good">Einnahme</span>':'<span class="badge bad">Ausgabe</span>')+'</td><td><b>'+money(x.amount)+'</b></td><td>'+esc(x.category||"—")+(x.source_type&&cashSourceLabels[x.source_type]?' <span class="badge warn">'+esc(cashSourceLabels[x.source_type])+'</span>':"")+'</td><td>'+esc(x.description||"")+'</td><td>'+(x.source_type?'<span class="muted">Automatisch gebucht</span>':can("cash_edit")?'<button class="mini" data-edit-cash="'+esc(x.id)+'">Bearbeiten</button> <button class="mini" data-delete-cash="'+esc(x.id)+'">Löschen</button>':"")+'</td></tr>').join("")||'<tr><td colspan="6">Keine Buchungen.</td></tr>';
+ const history=asArray(data.history).map(x=>'<tr><td>'+cashDate(x.created_at)+'</td><td>'+esc(x.action)+'</td><td>'+cashSnapshot(x.before_json)+'</td><td>'+cashSnapshot(x.after_json)+'</td></tr>').join("");
+ return intro("KASSE","Kassenbuch","Kassenbewegungen, Auswertungen und Änderungsverlauf.",can("cash_edit")?"newcash":null,can("cash_edit")?"+ Buchung":null)+
+ '<div class="stats">'+stat("$","AKTUELLER KASSENSTAND",cashAmount(data.balance_cents))+stat("↗","EINNAHMEN",cashAmount(data.income_cents))+stat("↘","AUSGABEN",cashAmount(data.expense_cents))+stat("▤","BUCHUNGEN",data.count)+'</div>'+cashStatistics(data)+
+ '<div class="panel"><div class="panelhead"><b>Buchungshistorie</b></div><div class="tablewrap"><table><thead><tr><th>DATUM</th><th>ART</th><th>BETRAG</th><th>KATEGORIE</th><th>BESCHREIBUNG</th><th></th></tr></thead><tbody>'+body+'</tbody></table></div>'+reportPager("company",data)+'</div>'+
+ '<div class="panel"><div class="panelhead"><b>Änderungsprotokoll</b></div><div class="tablewrap"><table><thead><tr><th>ZEITPUNKT</th><th>AKTION</th><th>VORHER</th><th>NACHHER</th></tr></thead><tbody>'+(history||'<tr><td colspan="4">Keine Änderungen erfasst.</td></tr>')+'</tbody></table></div>'+reportPager("company",data,true)+'<p class="muted">Vorhandene Buchungen wurden als Ausgangsbestand übernommen. Frühere Änderungen können nicht nachträglich rekonstruiert werden.</p></div>';
 }
 async function employees(){
  const rankOrder={winzerlehrling:10,kellerhelfer:20,mitarbeiter:30,kasse:40,winzer:50,lager:60,vertrauensmitglied:70,verwaltung:80,geschaeftsfuehrer:90,familienrat:100,familienvogt:110,master:120};
@@ -636,6 +664,7 @@ async function toggleAvailability(id,current){
 function bind(){
  bindFamilyTrade();
  bindFamilyCash();
+ bindCashReport();
  const manualSearch=$("#manualSearch");
  if(manualSearch)manualSearch.addEventListener("input",()=>{const q=manualSearch.value.trim().toLocaleLowerCase("de");$$(".manual-section").forEach(section=>{const match=!q||section.dataset.search.includes(q)||section.textContent.toLocaleLowerCase("de").includes(q);section.style.display=match?"":"none";if(q&&match)section.open=true;});});
  document.onclick=async e=>{
