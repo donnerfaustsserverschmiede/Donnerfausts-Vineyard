@@ -1,15 +1,15 @@
 {
   "name": "Donnerfaust Barrelworks",
-  "short_name": "Saloon",
+  "short_name": "Barrelworks",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#f5f1e8",
   "theme_color": "#0b1220",
   "icons": [
     {
-      "src": "./assets/donnerfaust-vineyards-logo.jpg",
-      "sizes": "160x160",
-      "type": "image/jpeg",
+      "src": "./assets/donnerfaust-saloon-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
       "purpose": "any"
     }
   ]

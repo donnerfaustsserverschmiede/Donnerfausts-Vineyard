@@ -3,17 +3,25 @@ import {createServer} from 'node:http';
 import {createD1} from './d1.mjs';
 import {createHttpApi} from './http-api.mjs';
 import {initialize} from './bootstrap.mjs';
+import {verifyLive} from './live-smoke.mjs';
 // Disabled by default: operator must explicitly enable API after local and CI checks.
 const newDatabase='1037658f-5595-4b64-9515-a5e91838013a';
 function stagingD1(){if(process.env.CLOUDFLARE_DATABASE_ID!==newDatabase)throw Error('Unexpected database configuration');return createD1();}
 // Explicit opt-in only, using the existing service and the designated new database.
 if(process.env.BARRELWORKS_INITIALIZE==='1'){
  if(process.env.BARRELWORKS_ENABLE_API==='1'||process.env.BARRELWORKS_ENABLE_UI==='1')throw Error('Initialization requires the unreleased staging mode');
- await initialize({db:stagingD1(),password:process.env.BARRELWORKS_ADMIN_PASSWORD});
+ const db=stagingD1(),password=process.env.BARRELWORKS_ADMIN_PASSWORD;
+ await initialize({db,password});
  console.log('Barrelworks initialization complete');
+ await verifyLive({db,password,log:message=>console.log(message)});
+ console.log('Barrelworks staging live verification complete');
 }
 const api=process.env.BARRELWORKS_ENABLE_API==='1'?createHttpApi(stagingD1(),{origin:process.env.BARRELWORKS_ORIGIN}):null;
 const ui=!!api&&process.env.BARRELWORKS_ENABLE_UI==='1';
+if(api){
+ const checked=await stagingD1().query("SELECT EXISTS(SELECT 1 FROM vineyard_profiles p JOIN vineyard_employee_credentials c ON c.employee_id=p.user_id WHERE p.role_key='master' AND p.active=1) AS initialized");
+ if(checked[0]?.results?.[0]?.initialized!==1)throw Error('Release requires an initialized master account');
+}
 // This staging server deliberately does not serve the legacy Supabase frontend.
 // No business data changes are allowed until migrations and API tests pass.
 const server=createServer(async(req,res)=>{
@@ -25,7 +33,7 @@ const server=createServer(async(req,res)=>{
  if(api&&await api(req,res))return;
  if(req.method!=='GET')return send(405,{error:'Method not allowed'});
  const path=new URL(req.url,'http://localhost').pathname.replace(/\/+$/,'')||'/';
- if(path==='/healthz')return send(200,{status:'ok',mode:'migration-staging'});
+ if(path==='/healthz')return send(200,{status:'ok',mode:ui?'released':'migration-staging'});
  if(path==='/readyz'){
   try{
    const db=stagingD1();
@@ -33,7 +41,7 @@ const server=createServer(async(req,res)=>{
    const first=check[0]?.results?.[0];
    if(first?.number!==2.5||first?.missing!==null||first?.text!=='readiness'||check[1]?.results?.[0]?.ok!==1)throw Error('Readiness round-trip failed');
    console.log('D1 readiness: reachable');
-   return send(200,{database:'reachable',application:'not-released'});
+   return send(200,{database:'reachable',application:ui?'released':'not-released',initialization:ui||process.env.BARRELWORKS_INITIALIZE==='1'?'verified':'not-requested'});
   }catch{console.log('D1 readiness: not-ready');return send(503,{database:'not-ready',application:'not-released'});}
  }
  // Allow only named static assets. Preview remains the default; no legacy application is served.
