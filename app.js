@@ -699,7 +699,7 @@ function manualGuide(){
  '<div class="panel" style="margin-top:16px"><b>Hinweis für alle Mitarbeiter</b><p class="muted">Dieses Handbuch beschreibt die Arbeitsweise anhand der derzeit sichtbaren Menüs und Validierungen. Es ändert keine Systemrechte oder Betriebsfunktionen. Bei Abweichungen zwischen Anleitung und Website gilt die tatsächliche Anzeige; melde die Abweichung der Führungskraft, damit das Handbuch aktualisiert werden kann.</p></div>';
 }
 
-function errorBox(t){return '<div class="panel"><b>Fehler</b><p class="muted">'+esc(t)+"</p></div>"}
+function errorBox(t){return '<div class="panel" role="alert"><b>Seite konnte nicht geladen werden</b><p class="muted">'+esc(t)+'</p><p class="muted">Prüfe deine Verbindung oder versuche es erneut.</p><button type="button" class="btn" data-retry-page>Erneut versuchen</button></div>'}
 
 async function render(){
  if((page==="family"||page==="familyInventory"||page==="familyTrade"||page==="familyCash"||page==="familyRoutes"||page==="familyTasks")&&!can("family_access"))page="dashboard";
@@ -767,6 +767,7 @@ async function toggleAvailability(id,current){
  alert(next?"Produkt ist jetzt verfügbar.":"Produkt ist nicht mehr verfügbar."+(removed?" "+removed+" Bestellposition(en) wurden aus offenen Bestellungen entfernt.":""));
 }
 function bind(){
+ document.querySelectorAll("[data-retry-page]").forEach(button=>button.addEventListener("click",()=>window.location.reload()));
  bindFamilyTrade();
  bindFamilyInventory();
  bindGameDirectory();
