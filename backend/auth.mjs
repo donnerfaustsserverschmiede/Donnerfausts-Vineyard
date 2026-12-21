@@ -24,13 +24,13 @@ export function hasPermission(actor,key){
 export function createAuth(db){
  async function actor(token){
   if(!validToken(token))return null;
-  const r=rows(await db.query('SELECT p.user_id,p.display_name,p.role_key,p.must_change_password,r.rank_order,r.label AS role_label,r.permissions FROM vineyard_employee_sessions s JOIN vineyard_profiles p ON p.user_id=s.employee_id JOIN vineyard_roles r ON r.key=p.role_key WHERE s.token_hash=? AND s.expires_at>? AND p.active=1',[digest(token),new Date().toISOString()]))[0];
+  const r=rows(await db.query('SELECT p.user_id,p.display_name,p.first_name,p.last_name,p.role_key,p.must_change_password,r.rank_order,r.label AS role_label,r.permissions FROM vineyard_employee_sessions s JOIN vineyard_profiles p ON p.user_id=s.employee_id JOIN vineyard_roles r ON r.key=p.role_key WHERE s.token_hash=? AND s.expires_at>? AND p.active=1',[digest(token),new Date().toISOString()]))[0];
   if(!r)return null;
   return {...r,permissions:JSON.parse(r.permissions)};
  }
  async function login(employeeId,password){
   if(typeof employeeId!=='string'||!employeeId.trim()||employeeId.length>254)return null;
-  const matches=rows(await db.query('SELECT c.employee_id,c.password_hash FROM vineyard_employee_credentials c JOIN vineyard_profiles p ON p.user_id=c.employee_id WHERE (c.employee_id=? OR lower(p.display_name)=lower(?)) AND p.active=1 LIMIT 2',[employeeId,employeeId.trim()]));
+  const matches=rows(await db.query('SELECT c.employee_id,c.password_hash FROM vineyard_employee_credentials c JOIN vineyard_profiles p ON p.user_id=c.employee_id WHERE (c.employee_id=? OR lower(coalesce(p.email,p.display_name))=lower(?)) AND p.active=1 LIMIT 2',[employeeId,employeeId.trim()]));
   const r=matches.length===1?matches[0]:null;
   if(!await verifyPassword(password,r?.password_hash))return null;
   const token=randomBytes(32).toString('hex');
