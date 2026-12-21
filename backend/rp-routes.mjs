@@ -8,6 +8,11 @@ export async function initializeRpRoutes(db){
  await db.query("CREATE TABLE IF NOT EXISTS barrelworks_rp_tasks (id TEXT PRIMARY KEY,title TEXT NOT NULL,description TEXT NOT NULL DEFAULT '',character_name TEXT NOT NULL DEFAULT '',due_date TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'Offen' CHECK(status IN ('Offen','Zur Prüfung','Abgeschlossen','Storniert')),created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
  const taskColumns=(await db.query("PRAGMA table_info(barrelworks_rp_tasks)"))[0]?.results??[];
  if(!taskColumns.some(column=>column.name==="task_type"))await db.query("ALTER TABLE barrelworks_rp_tasks ADD COLUMN task_type TEXT NOT NULL DEFAULT ''");
+ // All awards are fictional game credits, with no external payment integration.
+ for(const [name,definition] of [['reward_cents','INTEGER NOT NULL DEFAULT 0'],['submitted_by','TEXT'],['submitted_name','TEXT']]){
+  if(!taskColumns.some(column=>column.name===name))await db.query("ALTER TABLE barrelworks_rp_tasks ADD COLUMN "+name+" "+definition);
+ }
+ await db.query("CREATE TABLE IF NOT EXISTS barrelworks_game_task_rewards (task_id TEXT PRIMARY KEY,task_type TEXT NOT NULL,recipient_id TEXT NOT NULL,recipient_name TEXT NOT NULL,amount_cents INTEGER NOT NULL CHECK(amount_cents>0),commission_cents INTEGER NOT NULL CHECK(commission_cents>=0),cash_cents INTEGER NOT NULL CHECK(cash_cents>=0),approved_by TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
  await db.query("CREATE TABLE IF NOT EXISTS barrelworks_rp_events (id TEXT PRIMARY KEY,entity TEXT NOT NULL,entity_id TEXT NOT NULL,action TEXT NOT NULL,actor_name TEXT NOT NULL,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)");
 
 }
@@ -64,11 +69,11 @@ export function createGameDirectory(db){
  }
  return Object.freeze({overview,manage});
 }
-// Generic fictional quest/task board; no payments, real-world locations or operational instructions.
+// Fictional game quest/task board with isolated virtual credit awards; no external payments.
 export function createGameTasks(db){
  async function overview(a){
   requireRole(a,'read');
-  const r=await db.batch([S("SELECT * FROM barrelworks_rp_tasks ORDER BY CASE status WHEN 'Offen' THEN 0 WHEN 'Zur Prüfung' THEN 1 ELSE 2 END,created_at DESC,id DESC"),S("SELECT * FROM barrelworks_rp_events WHERE entity='task' ORDER BY created_at DESC,id DESC LIMIT 100")]);
+  const r=await db.batch([S("SELECT t.*,r.commission_cents,r.cash_cents,r.created_at AS settled_at FROM barrelworks_rp_tasks t LEFT JOIN barrelworks_game_task_rewards r ON r.task_id=t.id ORDER BY CASE status WHEN 'Offen' THEN 0 WHEN 'Zur Prüfung' THEN 1 ELSE 2 END,t.created_at DESC,t.id DESC"),S("SELECT * FROM barrelworks_rp_events WHERE entity='task' ORDER BY created_at DESC,id DESC LIMIT 100")]);
   return {tasks:rows(r[0]),history:rows(r[1]),can_manage:directoryPermission(a,'manage'),can_review:directoryPermission(a,'review')};
  }
  async function manage(a,p={}){
@@ -79,15 +84,26 @@ export function createGameTasks(db){
   const id=action==='create'?randomUUID():checkId(p.p_id),st=[roleGuard(a,permission)];
   if(action==='create'||action==='edit'){
    const title=clean(p.p_title,100,true),description=clean(p.p_description??'',1000),character=clean(p.p_character??'',120),due=clean(p.p_due??'',10);
-   const type=clean(p.p_task_type??'',40);
+   const type=clean(p.p_task_type??'',40),reward=p.p_reward_cents??0;
+   if(!Number.isSafeInteger(reward)||reward<0||reward>10000000000||type&&reward===0)throw Error('Gültiger Betrag erforderlich.');
    if(type&&!['Kopfgeldauftrag','Schutzgeldauftrag'].includes(type))throw Error('Ungültige Auftragsart.');
    if(due&&!/^\d{4}-\d{2}-\d{2}$/.test(due))throw Error('Ungültiges Datum.');
-   if(action==='create')st.push(S("INSERT INTO barrelworks_rp_tasks(id,title,description,character_name,due_date,task_type) VALUES(?,?,?,?,?,?)",[id,title,description,character,due,type]));
-   else st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND status='Offen')",[id]),S("UPDATE barrelworks_rp_tasks SET title=?,description=?,character_name=?,due_date=?,task_type=? WHERE id=?",[title,description,character,due,type,id]));
+   if(action==='create')st.push(S("INSERT INTO barrelworks_rp_tasks(id,title,description,character_name,due_date,task_type,reward_cents) VALUES(?,?,?,?,?,?,?)",[id,title,description,character,due,type,reward]));
+   else st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND status='Offen')",[id]),S("UPDATE barrelworks_rp_tasks SET title=?,description=?,character_name=?,due_date=?,task_type=?,reward_cents=? WHERE id=?",[title,description,character,due,type,reward,id]));
   }else{
    const transitions={submit:['Offen','Zur Prüfung'],approve:['Zur Prüfung','Abgeschlossen'],reopen:['Zur Prüfung','Offen'],cancel:['Offen','Storniert']};
    const [before,after]=transitions[action];
-   st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND status=?)",[id,before]),S("UPDATE barrelworks_rp_tasks SET status=? WHERE id=?",[after,id]));
+   st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND status=?)",[id,before]));
+   if(action==='submit'){
+    st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND (task_type='' OR (reward_cents>0 AND ?='covenant')))",[id,a.role_key]),S("UPDATE barrelworks_rp_tasks SET status=?,submitted_by=?,submitted_name=? WHERE id=?",[after,a.user_id,a.display_name||'',id]));
+   }else if(action==='approve'){
+    st.push(G("EXISTS(SELECT 1 FROM barrelworks_rp_tasks WHERE id=? AND (task_type='' OR (reward_cents>0 AND submitted_by IS NOT NULL AND ? IN ('council','leadership'))))",[id,a.role_key]));
+    st.push(S("INSERT INTO barrelworks_game_task_rewards(task_id,task_type,recipient_id,recipient_name,amount_cents,commission_cents,cash_cents,approved_by) SELECT id,task_type,submitted_by,COALESCE(submitted_name,''),reward_cents,CASE task_type WHEN 'Schutzgeldauftrag' THEN CAST((reward_cents+5)/10 AS INTEGER) ELSE reward_cents END,CASE task_type WHEN 'Schutzgeldauftrag' THEN reward_cents ELSE 0 END,? FROM barrelworks_rp_tasks WHERE id=? AND task_type IN ('Kopfgeldauftrag','Schutzgeldauftrag')",[a.user_id,id]));
+    st.push(S("INSERT INTO barrelworks_family_game_cash(id,direction,amount_cents,actor_id,actor_name,note) SELECT 'task:'||task_id,'Einzahlung',cash_cents,recipient_id,recipient_name,'Auftragsabrechnung: '||task_type FROM barrelworks_game_task_rewards WHERE task_id=? AND cash_cents>0",[id]));
+    st.push(S("UPDATE barrelworks_rp_tasks SET status=? WHERE id=?",[after,id]));
+   }else if(action==='reopen'){
+    st.push(S("UPDATE barrelworks_rp_tasks SET status=?,submitted_by=NULL,submitted_name=NULL WHERE id=?",[after,id]));
+   }else st.push(S("UPDATE barrelworks_rp_tasks SET status=? WHERE id=?",[after,id]));
   }
   st.push(event(a,'task',id,action));return finish(db,st,id);
  }
