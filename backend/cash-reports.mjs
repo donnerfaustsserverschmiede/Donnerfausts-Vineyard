@@ -43,9 +43,12 @@ export function createCashReports(db){
   const periods=cashPeriods(),limit=100;
   const st=[{sql:"SELECT "+totals+" FROM ("+source+")",params:[]}];
   for(const period of periods)st.push({sql:"SELECT source,"+totals+" FROM ("+source+") WHERE julianday(created_at)>=julianday(?) AND julianday(created_at)<julianday(?) GROUP BY source ORDER BY income_cents DESC,source",params:[period.start,period.end]});
-  st.push({sql:(scope==='company'?"SELECT * FROM vineyard_cashbook":familyEntries)+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",params:[limit,offset]});
+  st.push({sql:(scope==='company'?"SELECT * FROM vineyard_cashbook":"SELECT * FROM ("+familyEntries+") AS ledger")+" ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",params:[limit,offset]});
   if(scope==='company')st.push({sql:"SELECT COUNT(*) AS count FROM barrelworks_cash_history",params:[]},{sql:"SELECT * FROM barrelworks_cash_history ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",params:[limit,historyOffset]});
-  const result=await db.batch(st),all=rows(result[0])[0]??{};
+  // Use a single read-only batch for a consistent report, including empty ledgers.
+  const result=await db.batch(st);
+  if(result.length!==st.length)throw Error('Unvollständiger Kassenbericht.');
+  const all=rows(result[0])[0]??{};
   return {income_cents:all.income_cents??0,expense_cents:all.expense_cents??0,balance_cents:(all.income_cents??0)-(all.expense_cents??0),count:all.count??0,limit,offset,periods:periods.map((period,i)=>({...period,categories:rows(result[i+1])})),entries:rows(result[3]),history_count:rows(result[4])[0]?.count??0,history_offset:historyOffset,history:rows(result[5]),can_withdraw:scope==='family'&&familyGameCashPermission(a,'Auszahlung')};
  };
 }
