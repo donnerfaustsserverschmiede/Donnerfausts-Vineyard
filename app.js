@@ -392,8 +392,10 @@ async function commissions(){
   barrelworksClient.from("vineyard_commission_payouts").select("employee_id,amount,paid_at")
  ]);
  if(ee||oe||ie||te||pe)return errorBox((ee||oe||ie||te||pe).message);
- const rankMap={master:12,familienvogt:11,familienrat:10,geschaeftsfuehrer:9,vertrauensmitglied:8,verwaltung:7,lager:6,winzer:5,winzerlehrling:4,kasse:3,kellerhelfer:2,mitarbeiter:1};
- const labelMap={master:"FAMILIENOBERHAUPT",familienvogt:"FAMILIENVOGT",familienrat:"FAMILIENRAT",geschaeftsfuehrer:"GESCHÄFTSFÜHRER",vertrauensmitglied:"VERTRAUENSMITGLIED",verwaltung:"BETRIEBSLEITER",lager:"KELLERMEISTER",winzer:"WINZER/BRAUER",winzerlehrling:"LEHRLING",kasse:"STUBENBEDIENSTETE",kellerhelfer:"KELLERHELFER",mitarbeiter:"ERNTEHELFER"};
+ const taskCredits=can("family_access")?await barrelworksClient.rpc("vineyard_family_game_task_commissions"):{data:[],error:null};
+ const taskTotals=new Map();for(const x of asArray(taskCredits.data))taskTotals.set(x.recipient_id,(taskTotals.get(x.recipient_id)||0)+Number(x.commission_cents||0));
+ const rankMap={master:15,council:14,leadership:13,covenant:12,barrelworker:1,familienvogt:11,familienrat:10,geschaeftsfuehrer:9,vertrauensmitglied:8,verwaltung:7,lager:6,winzer:5,winzerlehrling:4,kasse:3,kellerhelfer:2,mitarbeiter:1};
+ const labelMap={master:"MASTER",council:"COUNCIL",leadership:"LEADERSHIP",covenant:"COVENANT",barrelworker:"BARRELWORKER",familienvogt:"FAMILIENVOGT",familienrat:"FAMILIENRAT",geschaeftsfuehrer:"GESCHÄFTSFÜHRER",vertrauensmitglied:"VERTRAUENSMITGLIED",verwaltung:"BETRIEBSLEITER",lager:"KELLERMEISTER",winzer:"WINZER/BRAUER",winzerlehrling:"LEHRLING",kasse:"STUBENBEDIENSTETE",kellerhelfer:"KELLERHELFER",mitarbeiter:"ERNTEHELFER"};
  const accrued={}; const paid={};
  asArray(orders).forEach(x=>{const recipient=x.completed_by||x.employee_id;if(recipient)accrued[recipient]=(accrued[recipient]||0)+Number(x.commission_amount||0)});
  asArray(invoices).forEach(x=>accrued[x.employee_id]=(accrued[x.employee_id]||0)+Number(x.commission_amount||0));
@@ -401,12 +403,13 @@ async function commissions(){
  asArray(payouts).forEach(x=>paid[x.employee_id]=(paid[x.employee_id]||0)+Number(x.amount||0));
  const rows=employees.filter(x=>rankMap[x.role_key]).map(x=>({...x,rank:rankMap[x.role_key],roleLabel:labelMap[x.role_key]||x.role_key,accrued:accrued[x.user_id]||0,paid:paid[x.user_id]||0,due:Math.max((accrued[x.user_id]||0)-(paid[x.user_id]||0),0)})).sort((a,b)=>b.rank-a.rank||a.display_name.localeCompare(b.display_name,"de"));
  const total=rows.reduce((s,x)=>s+x.due,0);
+ const taskPanel=can("family_access")?'<div class="panel"><div class="panelhead"><b>Auftragsprovisionskonto</b></div><p class="muted">Freigegebene Auftragsgutschriften werden getrennt von den betrieblichen Provisionen ausgewiesen.</p>'+(taskCredits.error?'<p role="alert">Auftragsgutschriften konnten nicht geladen werden: '+esc(taskCredits.error.message)+'</p>':'<div class="tablewrap"><table><thead><tr><th>MITARBEITER</th><th>GUTSCHRIFT</th></tr></thead><tbody>'+(Array.from(taskTotals,([id,amount])=>'<tr><td>'+esc(employees.find(e=>e.user_id===id)?.display_name||asArray(taskCredits.data).find(e=>e.recipient_id===id)?.recipient_name||id)+'</td><td><strong>'+cashAmount(amount)+'</strong></td></tr>').join("")||'<tr><td colspan="2">Noch keine Auftragsgutschriften.</td></tr>')+'</tbody></table></div>')+'</div>':"";
  const canPay=profile?.role_key==="master"||profile?.role_key==="council";
- return intro("PROVISION","Provisionsabrechnung","Alle aktiven Mitarbeiter werden nach Rang sortiert angezeigt. Offene Provisionen können ausschließlich vom Familienoberhaupt oder Familienvogt ausgezahlt werden.",null,null)+
- '<div class="stats">'+stat("💰","OFFENE PROVISION",money(total))+stat("👥","MITARBEITER",rows.length)+stat("✓","AUSZAHLUNG","FAMILIENVOGT / OBERHAUPT")+stat("↻","SYSTEM","AUTOMATISCH")+'</div>'+
+ return intro("PROVISION","Provisionsabrechnung","Alle aktiven Mitarbeiter werden nach Rang sortiert angezeigt. Offene betriebliche Provisionen können von Master oder Council ausgezahlt werden.",null,null)+
+ '<div class="stats">'+stat("💰","OFFENE PROVISION",money(total))+stat("👥","MITARBEITER",rows.length)+stat("✓","AUSZAHLUNG","MASTER / COUNCIL")+stat("↻","SYSTEM","AUTOMATISCH")+'</div>'+
  '<div class="panel"><div class="tablewrap"><table><thead><tr><th>RANG</th><th>MITARBEITER</th><th>PROVISION ERHALTEN</th><th>OFFEN</th><th>AKTION</th></tr></thead><tbody>'+
  (rows.map(x=>'<tr><td><b>#'+x.rank+'</b><br><small>'+esc(x.roleLabel)+'</small></td><td><b>'+esc(x.display_name)+'</b></td><td>'+money(x.accrued)+'</td><td><strong>'+money(x.due)+'</strong></td><td>'+(canPay&&x.due>0?'<button class="mini gold" data-pay-commission="'+x.user_id+'">✓ Ausgezahlt</button>':x.due<=0?'<span class="badge good">Ausgeglichen</span>':'<span class="muted">Keine Berechtigung</span>')+'</td></tr>').join("")||'<tr><td colspan="5">Keine aktiven Mitarbeiter vorhanden.</td></tr>')+
- '</tbody></table></div></div>';
+ '</tbody></table></div></div>'+taskPanel;
 }
 
 let familyInventoryOffset=0;
