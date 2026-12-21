@@ -69,6 +69,7 @@ export function createRpc(db){
   vineyard_family_game_routes_overview:a=>directory.overview(a),
   vineyard_family_game_routes_manage:(a,p)=>directory.manage(a,p),
   vineyard_family_game_tasks_overview:a=>gameTasks.overview(a),
+  vineyard_family_game_task_commissions:a=>gameTasks.commissions(a),
   vineyard_family_game_tasks_manage:(a,p)=>gameTasks.manage(a,p),
   vineyard_family_set_percent:(a,p)=>finance.setPercent(a,p),
   vineyard_family_save_report:(a,p)=>finance.saveReport(a,p),
