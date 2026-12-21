@@ -1,3 +1,5 @@
+import {initializeFamilyInventory} from './family-inventory.mjs';
+import {initializeRpRoutes} from './rp-routes.mjs';
 import {readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {createD1} from './d1.mjs';
@@ -18,6 +20,8 @@ if(process.env.BARRELWORKS_INITIALIZE==='1'){
 }
 if(process.env.BARRELWORKS_ENABLE_API==='1'){
  const db=stagingD1();
+ await initializeFamilyInventory(db);
+ await initializeRpRoutes(db);
  const cols=(await db.query("PRAGMA table_info(vineyard_profiles)"))[0].results;
  for(const col of ['first_name','last_name','email'])if(!cols.some(c=>c.name===col))await db.query('ALTER TABLE vineyard_profiles ADD COLUMN '+col+' TEXT');
  await db.query("UPDATE vineyard_profiles SET email=lower(display_name),display_name=CASE WHEN role_key='master' THEN 'Donnerfaust' ELSE display_name END WHERE email IS NULL AND display_name LIKE '%@%'");
